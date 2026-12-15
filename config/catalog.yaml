@@ -1,0 +1,134 @@
+# Crypto API catalog K: (pattern -> algorithm). A pattern is matched against the fully qualified callee name
+# (Go: "pkgpath.Func" or "(*pkgpath.Type).Method"; Rust: "crate::path::item"; Java/C#: "pkg.Class.method";
+# C++: "ns::func"). Patterns are Python regular expressions anchored at the start.
+# `family` groups algorithms for the PQ analysis: sig (signature), kem (key exchange/encryption), hash, kdf, rng, sym.
+# `qv` = quantum-vulnerable (Shor) for sig/kem; hashes and symmetric ciphers are false.
+
+algorithms:
+  ecdsa-secp256k1: {family: sig, qv: true}
+  schnorr-bip340:  {family: sig, qv: true}
+  ecdsa-p256:      {family: sig, qv: true}
+  ed25519:         {family: sig, qv: true}
+  sr25519:         {family: sig, qv: true}
+  bls12-381:       {family: sig, qv: true}
+  bn254:           {family: sig, qv: true}
+  kzg:             {family: sig, qv: true}
+  ecies-secp256k1: {family: kem, qv: true}
+  x25519:          {family: kem, qv: true}
+  noise:           {family: kem, qv: true}
+  rsa:             {family: sig, qv: true}
+  keccak256:       {family: hash, qv: false}
+  sha256:          {family: hash, qv: false}
+  sha512:          {family: hash, qv: false}
+  ripemd160:       {family: hash, qv: false}
+  blake2:          {family: hash, qv: false}
+  blake3:          {family: hash, qv: false}
+  scrypt:          {family: kdf, qv: false}
+  pbkdf2:          {family: kdf, qv: false}
+  hkdf:            {family: kdf, qv: false}
+  aes:             {family: sym, qv: false}
+  chacha20poly1305: {family: sym, qv: false}
+  csprng:          {family: rng, qv: false}
+  ml-dsa:          {family: sig, qv: false}
+  slh-dsa:         {family: sig, qv: false}
+  fn-dsa:          {family: sig, qv: false}
+  ml-kem:          {family: kem, qv: false}
+
+go:
+  # secp256k1 (go-ethereum, Prysm execution bits, cosmos, cometbft)
+  - {p: 'github\.com/ethereum/go-ethereum/crypto\.(Sign|SigToPub|Ecrecover|VerifySignature|S256|ToECDSA|FromECDSA|GenerateKey|DecompressPubkey|CompressPubkey|PubkeyToAddress)$', a: ecdsa-secp256k1}
+  - {p: 'github\.com/ethereum/go-ethereum/crypto/secp256k1\.', a: ecdsa-secp256k1}
+  - {p: 'github\.com/decred/dcrd/dcrec/secp256k1/v4(/ecdsa)?\.', a: ecdsa-secp256k1}
+  - {p: 'github\.com/decred/dcrd/dcrec/secp256k1/v4/schnorr\.', a: schnorr-bip340}
+  - {p: 'github\.com/btcsuite/btcd/btcec/v2(/ecdsa)?\.', a: ecdsa-secp256k1}
+  - {p: 'github\.com/btcsuite/btcd/btcec/v2/schnorr\.', a: schnorr-bip340}
+  - {p: 'github\.com/cosmos/cosmos-sdk/crypto/keys/secp256k1\.', a: ecdsa-secp256k1}
+  - {p: 'github\.com/cometbft/cometbft/crypto/secp256k1\.', a: ecdsa-secp256k1}
+  # P-256
+  - {p: 'crypto/ecdsa\.(Sign|SignASN1|Verify|VerifyASN1|GenerateKey)$', a: ecdsa-p256}
+  - {p: 'crypto/elliptic\.P256$', a: ecdsa-p256}
+  - {p: 'github\.com/cosmos/cosmos-sdk/crypto/keys/secp256r1\.', a: ecdsa-p256}
+  - {p: 'github\.com/ethereum/go-ethereum/crypto/secp256r1\.', a: ecdsa-p256}
+  # Ed25519 / X25519
+  - {p: 'crypto/ed25519\.', a: ed25519}
+  - {p: 'golang\.org/x/crypto/ed25519\.', a: ed25519}
+  - {p: 'github\.com/oasisprotocol/curve25519-voi/primitives/ed25519\.', a: ed25519}
+  - {p: 'github\.com/cometbft/cometbft/crypto/ed25519\.', a: ed25519}
+  - {p: 'github\.com/cosmos/cosmos-sdk/crypto/keys/ed25519\.', a: ed25519}
+  - {p: 'golang\.org/x/crypto/curve25519\.', a: x25519}
+  - {p: 'crypto/ecdh\.X25519$', a: x25519}
+  # BLS / pairing / KZG
+  - {p: 'github\.com/supranational/blst/bindings/go\.', a: bls12-381}
+  - {p: 'github\.com/consensys/gnark-crypto/ecc/bls12-381\.', a: bls12-381}
+  - {p: 'github\.com/kilic/bls12-381\.', a: bls12-381}
+  - {p: 'github\.com/OffchainLabs/prysm/v\d+/crypto/bls(/blst|/common)?\.', a: bls12-381}
+  - {p: 'github\.com/cometbft/cometbft/crypto/bls12381\.', a: bls12-381}
+  - {p: 'github\.com/consensys/gnark-crypto/ecc/bn254\.', a: bn254}
+  - {p: 'github\.com/ethereum/go-ethereum/crypto/bn256(/cloudflare|/gnark|/google)?\.', a: bn254}
+  - {p: 'github\.com/ethereum/go-ethereum/crypto/kzg4844\.', a: kzg}
+  - {p: 'github\.com/crate-crypto/go-kzg-4844\.', a: kzg}
+  - {p: 'github\.com/crate-crypto/go-eth-kzg\.', a: kzg}
+  - {p: 'github\.com/ethereum/c-kzg-4844(/v\d+)?/bindings/go\.', a: kzg}
+  # ECIES (devp2p RLPx), Noise (libp2p)
+  - {p: 'github\.com/ethereum/go-ethereum/crypto/ecies\.', a: ecies-secp256k1}
+  - {p: 'github\.com/libp2p/go-libp2p/p2p/security/noise\.', a: noise}
+  - {p: 'github\.com/flynn/noise\.', a: noise}
+  # RSA (Fabric MSP, TLS certs)
+  - {p: 'crypto/rsa\.', a: rsa}
+  # hashes
+  - {p: 'github\.com/ethereum/go-ethereum/crypto\.(Keccak256|Keccak256Hash|NewKeccakState|HashData)$', a: keccak256}
+  - {p: 'golang\.org/x/crypto/sha3\.(NewLegacyKeccak256|LegacyKeccak256)', a: keccak256}
+  - {p: 'crypto/sha256\.', a: sha256}
+  - {p: 'github\.com/minio/sha256-simd\.', a: sha256}
+  - {p: 'github\.com/prysmaticlabs/gohashtree\.', a: sha256}
+  - {p: 'crypto/sha512\.', a: sha512}
+  - {p: 'golang\.org/x/crypto/ripemd160\.', a: ripemd160}
+  - {p: 'golang\.org/x/crypto/blake2[bs]\.', a: blake2}
+  - {p: 'lukechampine\.com/blake3\.', a: blake3}
+  # KDF, symmetric, RNG
+  - {p: 'golang\.org/x/crypto/scrypt\.', a: scrypt}
+  - {p: 'golang\.org/x/crypto/pbkdf2\.', a: pbkdf2}
+  - {p: 'crypto/pbkdf2\.', a: pbkdf2}
+  - {p: 'golang\.org/x/crypto/hkdf\.', a: hkdf}
+  - {p: 'crypto/hkdf\.', a: hkdf}
+  - {p: 'crypto/aes\.', a: aes}
+  - {p: 'golang\.org/x/crypto/chacha20poly1305\.', a: chacha20poly1305}
+  - {p: 'crypto/rand\.(Read|Int|Prime|Reader)$', a: csprng}
+  # post-quantum (presence check)
+  - {p: 'crypto/mlkem\.', a: ml-kem}
+  - {p: 'github\.com/cloudflare/circl/sign/mldsa', a: ml-dsa}
+  - {p: 'github\.com/cloudflare/circl/sign/slhdsa', a: slh-dsa}
+
+# Role anchors Omega_r: entry points whose reachable crypto sites belong to role r.
+# Patterns match fully qualified function names inside the client itself.
+anchors:
+  go-ethereum:
+    tx:   ['github\.com/ethereum/go-ethereum/core/types\.(Sender|SignTx|SignNewTx|LatestSigner.*)', '\(\*github\.com/ethereum/go-ethereum/core/txpool.*\)\.(Add|validateTx)']
+    p2p:  ['github\.com/ethereum/go-ethereum/p2p/rlpx\.', 'github\.com/ethereum/go-ethereum/p2p/discover\.', 'github\.com/ethereum/go-ethereum/p2p/enode\.']
+    hash: ['github\.com/ethereum/go-ethereum/trie\.', 'github\.com/ethereum/go-ethereum/triedb\.', 'github\.com/ethereum/go-ethereum/core/state\.']
+    vm:   ['github\.com/ethereum/go-ethereum/core/vm\.\(\*?(ecrecover|bn256.*|bls12381.*|p256Verify|kzgPointEvaluation|sha256hash|ripemd160hash|blake2F)\)\.Run']
+    cons: ['github\.com/ethereum/go-ethereum/consensus\.', 'github\.com/ethereum/go-ethereum/beacon\.']
+    key:  ['github\.com/ethereum/go-ethereum/accounts/keystore\.', 'github\.com/ethereum/go-ethereum/accounts/scwallet\.']
+  prysm:
+    cons: ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/core/(signing|blocks|altair|helpers)\.', 'github\.com/OffchainLabs/prysm/v\d+/validator/client\.']
+    p2p:  ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/p2p\.']
+    hash: ['github\.com/OffchainLabs/prysm/v\d+/encoding/ssz\.', 'github\.com/OffchainLabs/prysm/v\d+/container/trie\.']
+    key:  ['github\.com/OffchainLabs/prysm/v\d+/validator/keymanager\.', 'github\.com/OffchainLabs/prysm/v\d+/validator/accounts\.']
+    tx:   ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/execution\.']
+  cometbft:
+    cons: ['github\.com/cometbft/cometbft/(consensus|types|privval)\.']
+    p2p:  ['github\.com/cometbft/cometbft/p2p\.']
+    hash: ['github\.com/cometbft/cometbft/crypto/merkle\.', 'github\.com/cometbft/cometbft/types\.\(\*?(Block|Header|Data)\)\.Hash']
+    tx:   ['github\.com/cometbft/cometbft/mempool\.']
+    key:  ['github\.com/cometbft/cometbft/privval\.(LoadFilePV|GenFilePV|NewFilePV)']
+  cosmos-sdk:
+    tx:   ['github\.com/cosmos/cosmos-sdk/x/auth/(ante|signing|tx)\.', 'github\.com/cosmos/cosmos-sdk/client/tx\.']
+    hash: ['github\.com/cosmos/cosmos-sdk/store\.', 'cosmossdk\.io/store\.']
+    key:  ['github\.com/cosmos/cosmos-sdk/crypto/keyring\.', 'github\.com/cosmos/cosmos-sdk/crypto/hd\.']
+    cons: ['github\.com/cosmos/cosmos-sdk/x/(staking|slashing|evidence)\.']
+  fabric:
+    tx:   ['github\.com/hyperledger/fabric/core/(endorser|common/validation)\.', 'github\.com/hyperledger/fabric/core/committer\.']
+    cons: ['github\.com/hyperledger/fabric/orderer/consensus\.', 'github\.com/hyperledger/fabric/orderer/common/cluster\.']
+    p2p:  ['github\.com/hyperledger/fabric/gossip\.', 'github\.com/hyperledger/fabric/internal/pkg/comm\.']
+    hash: ['github\.com/hyperledger/fabric/common/ledger\.', 'github\.com/hyperledger/fabric/core/ledger\.']
+    key:  ['github\.com/hyperledger/fabric/bccsp\.', 'github\.com/hyperledger/fabric/msp\.']

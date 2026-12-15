@@ -60,3 +60,11 @@ def count_lines(path: Path, lang: str) -> int:
 def kloc(root: Path, lang: str, exclude_dirs, test_re, extra=()) -> tuple[float, int]:
     files = list(source_files(root, lang, exclude_dirs, test_re, extra))
     return sum(count_lines(f, lang) for f in files) / 1000.0, len(files)
+
+
+def keep_fn(cfg, client):
+    """Predicate on client-relative file paths: False for tests, fixtures, generated and vendored code."""
+    def keep(rel: str) -> bool:
+        p = Path(rel)
+        return not cfg.test_file_re.search(p.name) and not is_excluded(p, cfg.exclude_dirs, client.exclude)
+    return keep
