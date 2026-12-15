@@ -3,8 +3,30 @@
 //! Protocol: one message of 32 bytes (a transaction hash), warm-up runs discarded, median and IQR over `n` runs.
 use std::time::Instant;
 
-use getrandom::SysRng;
-use rand_core::UnwrapErr;
+/// Operating system randomness behind the rand_core 0.6 traits that fn-dsa re-exports.
+struct OsRandom;
+
+impl fn_dsa::CryptoRng for OsRandom {}
+
+impl fn_dsa::RngCore for OsRandom {
+    fn next_u32(&mut self) -> u32 {
+        let mut b = [0u8; 4];
+        self.fill_bytes(&mut b);
+        u32::from_le_bytes(b)
+    }
+    fn next_u64(&mut self) -> u64 {
+        let mut b = [0u8; 8];
+        self.fill_bytes(&mut b);
+        u64::from_le_bytes(b)
+    }
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        getrandom::fill(dest).expect("operating system randomness");
+    }
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), fn_dsa::RngError> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
 
 const MSG: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
 
@@ -46,7 +68,7 @@ fn main() {
     }
     {   // Schnorr BIP-340
         use k256::schnorr::{signature::Signer, signature::Verifier, Signature, SigningKey};
-        let sk = SigningKey::from_bytes(&[7u8; 32]).unwrap();
+        let sk = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
         let vk = *sk.verifying_key();
         let sig: Signature = sk.sign(MSG);
         row("schnorr-bip340", "sign", n, time(n, || { let _: Signature = sk.sign(MSG); }), 32, 64);
@@ -104,7 +126,7 @@ fn main() {
             sign_key_size, signature_size, vrfy_key_size, KeyPairGenerator, KeyPairGeneratorStandard, SigningKey,
             SigningKeyStandard, VerifyingKey, VerifyingKeyStandard, DOMAIN_NONE, FN_DSA_LOGN_512, HASH_ID_RAW,
         };
-        let mut rng = UnwrapErr(SysRng);
+        let mut rng = OsRandom;
         let mut kg = KeyPairGeneratorStandard::default();
         let mut skb = vec![0u8; sign_key_size(FN_DSA_LOGN_512)];
         let mut vkb = vec![0u8; vrfy_key_size(FN_DSA_LOGN_512)];

@@ -21,6 +21,11 @@ python3 -m venv .venv
 pip install -q --upgrade pip
 pip install -q -e . tabulate
 (cd frontends/gocg && go build -o gocg .)
-(cd bench/pqbench && cargo build --release --features bls 2>&1 | tail -5) || echo "benchmark build failed (run_all logs the error)"
+# build the benchmark and run it briefly: 9 schemes with a signing and a verification row each, plus the header
+(cd bench/pqbench && cargo build --release --features bls 2>&1 | tail -40) || true
+rows=$(bench/pqbench/target/release/pqbench 40 2>/dev/null | wc -l || true)
+[ "${rows:-0}" -ge 19 ] && echo "benchmark ok ($rows rows)" || echo "BENCHMARK FAILED ($rows rows): send the compiler output above"
+pip install -q pytest
+python3 -m pytest -q tests 2>&1 | tail -3
 python3 -m cascan --help | head -3
 echo "setup done"

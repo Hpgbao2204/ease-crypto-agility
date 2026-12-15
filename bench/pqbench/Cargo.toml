@@ -11,8 +11,7 @@ fn-dsa = "0.4.0"
 k256 = { version = "0.14.0", features = ["ecdsa", "schnorr"] }
 ed25519-dalek = "3.0.0"
 blst = { version = "0.3.17", optional = true }
-rand_core = "0.10.1"
-getrandom = { version = "0.4.4", features = ["sys_rng"] }
+getrandom = "0.4.4"
 
 [features]
 default = []

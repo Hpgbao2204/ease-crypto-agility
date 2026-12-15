@@ -468,7 +468,6 @@ dependencies = [
  "getrandom",
  "k256",
  "ml-dsa",
- "rand_core 0.10.1",
  "slh-dsa",
 ]
 

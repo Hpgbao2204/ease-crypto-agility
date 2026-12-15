@@ -40,10 +40,12 @@ share of sites at L0 or L1; lambda = 0.5, with 0, 0.25, 0.75, and 1 as sensitivi
 - **Specification events.** Commits whose subject names a specification of `config/events.yaml`, with the commits of
   the branches they merge, split at gaps of 90 days; the cluster with the largest algorithm-related churn is the event.
 - **Library events.** Commits that change the set of cryptographic dependencies, split at gaps of 30 days. Version
-  bumps are no events, and commits that touch more than 300 source files are left out.
+  bumps are no events. Commits that touch more than 300 source files or import vendored code (git subtree) are left out.
 - **Effort.** Duration D, files F, pull requests P, and churn Delta in files whose patch names the algorithm, the
   library, or the specification. Total and test churn are reported separately. Events below 20 lines are dropped.
 - **Aftermath.** Reverts R and SZZ-traced defects B_W within 180 days after the last commit.
+- **Pre-event snapshot.** The main branch right before the first commit of the event enters it. Go trees from before Go
+  modules cannot be loaded and count as failed.
 - **Association.** Spearman's rho of `1 - A` on the pre-event snapshot with effort, raw and partial given the number of
   sites, with a bootstrap that resamples clients and Holm's correction.
 - **Validation.** Both raters confirm events, judge commits that the miner left out, and check traced defects.

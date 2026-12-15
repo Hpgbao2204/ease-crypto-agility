@@ -102,6 +102,26 @@ def test_static_initialisers_and_enum_patterns(tmp_path):
     assert any(n == 5 and "SigA" in v for n, v in got) and any(n == 6 and "SigB" in v for n, v in got), got
 
 
+def test_base_revision_skips_imported_library_history(tmp_path):
+    """A squashed library import has its own root, so its parent is not the client before the event."""
+    import subprocess
+    from cascan import pre
+    run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True,
+                                    capture_output=True, text=True).stdout.strip()
+    run("init", "-q", "-b", "main")
+    for i in range(4):
+        (tmp_path / f"client{i}.txt").write_text("x")
+    run("add", "."), run("commit", "-qm", "client")
+    before = run("rev-parse", "HEAD")
+    run("checkout", "-q", "--orphan", "lib"), run("rm", "-rfq", ".")
+    (tmp_path / "lib.txt").write_text("y")
+    run("add", "."), run("commit", "-qm", "lib 1"), run("commit", "-qm", "Squashed 'lib/' changes", "--allow-empty")
+    squash = run("rev-parse", "HEAD")
+    run("checkout", "-q", "main"), run("merge", "-q", "--allow-unrelated-histories", "-m", "merge", squash)
+    run("tag", "v1")
+    assert pre.base_revision(tmp_path, "v1", squash) == before
+
+
 def test_config_is_consistent():
     cfg = config.load()
     wire = agility.wire_table()

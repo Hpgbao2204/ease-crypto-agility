@@ -47,6 +47,7 @@ TOKENS = {
 }
 MASS_COMMIT = 300
 COSMETIC = re.compile(r"^\s*(//|/\*|\*|#(?!\[)|[{}()\[\];,]*\s*$)")
+IMPORT = re.compile(r"^Squashed '|\bsubtree\b", re.I)      # vendored or imported code, not written for the client
 RS, US = "@@REC@@", "@@F@@"
 
 
@@ -61,6 +62,8 @@ def _log(mirror: Path, rev: str, extra: list[str]) -> list[dict]:
     rows = []
     for rec in out.split(RS)[1:]:
         h, parents, date, subj, body = (rec.split(US) + [""] * 5)[:5]
+        if IMPORT.search(subj):
+            continue
         rows.append({"sha": h.strip(), "parents": parents.split(), "date": date.strip(), "subject": subj.strip(),
                      "body": body.strip()[:2000]})
     return rows
