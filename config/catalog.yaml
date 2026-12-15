@@ -139,7 +139,7 @@ rust:
   - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256)|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::keccak|const_crypto::sha3::Keccak256', a: keccak256}
   - {p: 'sha2::(Sha256|Digest)|ethereum_hashing::|ring::digest::SHA256|fastcrypto::hash::Sha256|solana_sha256_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::sha2|const_crypto::sha2', a: sha256}
   - {p: 'sha2::Sha512', a: sha512}
-  - {p: 'sha3::Sha3_256|aptos_crypto::(hash::)?(HashValue::sha3|DefaultHasher|CryptoHasher)|const_crypto::sha3::Sha3_256', a: sha3-256}
+  - {p: 'sha3::Sha3_256|fastcrypto::hash::Sha3_256|aptos_crypto::(hash::)?(HashValue::sha3|DefaultHasher|CryptoHasher)|const_crypto::sha3::Sha3_256', a: sha3-256}
   - {p: 'ripemd::', a: ripemd160}
   - {p: 'blake2(b_simd|s_simd)?::|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::blake2|fastcrypto::hash::Blake2b256', a: blake2}
   - {p: 'blake3::|solana_blake3_hasher', a: blake3}

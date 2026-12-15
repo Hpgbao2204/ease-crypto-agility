@@ -53,43 +53,57 @@ def write() -> Path:
     subj = OUT / "subjects.csv"
     L += ["## Subjects", "", _md(pd.read_csv(subj)) if subj.exists() else "_not run_", ""]
 
+    tests = json.loads((OUT / "tests.json").read_text()) if (OUT / "tests.json").exists() else {}
+    ev = OUT / "validation" / "evaluation.json"
+    evj = json.loads(ev.read_text()) if ev.exists() else {}
+
     # RQ1
     L += ["## RQ1: crypto inventory", ""]
     stats = [json.loads(Path(f).read_text()) for f in glob.glob(str(OUT / "inventory" / "*.stats.json")) if "@" not in f]
     if stats:
-        s = pd.DataFrame(stats)[["client", "lang", "V", "E", "E_dyn", "direct_edges", "wrappers", "sites", "unattributed"]]
+        s = pd.DataFrame(stats)[["client", "lang", "V", "E", "E_dyn", "direct_edges", "providers", "sites", "unattributed", "ambiguous_calls"]]
         s["unattr_%"] = (100 * s["unattributed"] / s["sites"].clip(lower=1)).round(1)
         L += [_md(s.sort_values("client"), ".0f"), ""]
-    inv = _csvs("inventory/*[!s].csv")
-    inv = inv[inv.columns.intersection(["client", "alg", "roles", "family", "module"])] if len(inv) else inv
+    ill = []
+    for f in glob.glob(str(OUT / "status" / "analyze--*.json")):
+        d = json.loads(Path(f).read_text())
+        if d.get("ill_typed_pkgs"):
+            ill.append(f"{d.get('client')}: {d['ill_typed_pkgs']} packages did not type-check")
+    if ill:
+        L += ["**Warning, incomplete Go call graphs:** " + "; ".join(ill) + ". Check that gcc is installed (cgo).", ""]
+    inv = _csvs("agility/*.sites.csv")
     if len(inv):
-        piv = inv.pivot_table(index="client", columns="alg", aggfunc="size", fill_value=0)
-        L += ["Sites per client and algorithm:", "", piv.reset_index().to_markdown(index=False), ""]
+        e = inv.assign(a=inv["alg"].str.split("|")).explode("a")
+        L += ["Sites per client and algorithm (a call that dispatches to several algorithms counts for each):", "",
+              e.pivot_table(index="client", columns="a", aggfunc="size", fill_value=0).reset_index().to_markdown(index=False), "",
+              "Sites per client and operation:", "",
+              inv.pivot_table(index="client", columns="op", aggfunc="size", fill_value=0).reset_index().to_markdown(index=False), ""]
         r = inv.assign(role=inv["roles"].replace("", "(none)").str.split(",")).explode("role")
         L += ["Sites per client and role:", "",
               r.pivot_table(index="client", columns="role", aggfunc="size", fill_value=0).reset_index().to_markdown(index=False), ""]
-    ev = OUT / "validation" / "evaluation.json"
-    if ev.exists():
-        L += ["Validation (labelled samples):", "", "```", ev.read_text()[:3000], "```", ""]
+    if "rq1" in tests:
+        L += ["Tests:", "", "```", json.dumps(tests["rq1"], indent=1), "```", ""]
+    L += ["Validation:", "", "```", json.dumps(evj, indent=1)[:9000] if evj else "labels missing: no precision or recall yet", "```", ""]
 
     # RQ2
     L += ["## RQ2: agility", ""]
-    sites = _csvs("agility/*.sites.csv")
-    if len(sites):
+    if len(inv):
         for c in ("tau", "delta", "gamma", "iota", "omega"):
-            sites[c] = sites[c].astype(str).str.lower() == "true"
-        a = sites.groupby("client")[["tau", "delta", "gamma", "iota", "omega"]].mean().round(2)
-        a = a.join(sites.pivot_table(index="client", columns="level", aggfunc="size", fill_value=0).add_prefix("L"))
+            inv[c] = inv[c].astype(str).str.lower() == "true"
+        a = inv.groupby("client")[["tau", "delta", "gamma", "iota", "omega"]].mean().round(2)
+        a = a.join(inv.pivot_table(index="client", columns="level", aggfunc="size", fill_value=0).add_prefix("L"))
         L += ["Attribute rates and level counts:", "", a.reset_index().to_markdown(index=False), ""]
     sc = _csvs("agility/*.scores.csv")
     if len(sc):
-        p = sc[sc["lambda"] == 0.5].pivot_table(index="client", columns="role", values="A").round(2)
-        L += ["A(c, r) at lambda = 0.5:", "", p.reset_index().to_markdown(index=False), ""]
-        rng = sc.groupby(["client", "role"])["A"].agg(["min", "max"]).round(2).reset_index()
-        L += ["Range of A over lambda in {0, .25, .5, .75, 1}:", "", _md(rng), ""]
+        mid = sc[sc["lambda"] == 0.5]
+        for col, title in (("A", "A(c, r), all sites"), ("A_qv", "A(c, r), quantum-vulnerable sites"), ("n_sites", "Sites per cell")):
+            p = mid.assign(v=pd.to_numeric(mid[col], errors="coerce")).pivot_table(index="client", columns="role", values="v").round(2)
+            L += [f"{title} (lambda = 0.5):", "", p.reset_index().to_markdown(index=False), ""]
+    if "rq2" in tests:
+        L += ["Tests:", "", "```", json.dumps(tests["rq2"], indent=1), "```", ""]
     sp = _csvs("agility/*.spread.csv")
     if len(sp):
-        L += ["Spread of quantum-vulnerable algorithms (H normalized entropy, Lambda leaks):", "",
+        L += ["Spread of quantum-vulnerable algorithms (H normalized entropy, Lambda leaking functions):", "",
               _md(sp[sp["qv"].astype(str).str.lower() == "true"].sort_values(["client", "n_sites"], ascending=[True, False])
                   [["client", "alg", "n_sites", "n_modules", "H", "Lambda"]]), ""]
 
@@ -97,30 +111,29 @@ def write() -> Path:
     L += ["## RQ3: past migrations", ""]
     evs = _csvs("mining/*.events.csv")
     if len(evs):
-        evs["likely"] = (evs["likely"].astype(str).str.lower() == "true") if "likely" in evs else (evs["kind"] != "change")
-        g = evs.groupby("client").agg(events=("event_id", "size"), likely=("likely", "sum"),
-                                      D_med=("D", "median"), Delta_med=("Delta", "median"), F_med=("F", "median"),
-                                      P_sum=("P", "sum"), B_W_sum=("B_W", "sum"), R_sum=("R", "sum")).reset_index()
-        L += [_md(g, ".0f"), ""]
-        top = evs[evs["likely"]].sort_values("Delta", ascending=False).head(30)
-        L += ["Largest likely events:", "", _md(top[["event_id", "key", "kind", "a_minus", "a_plus", "D", "Delta", "F", "P",
-                                                    "B_W", "R"]], ".0f"), ""]
+        g = evs.groupby("client").agg(events=("event_id", "size"), spec=("origin", lambda x: (x == "spec").sum()), D_med=("D", "median"),
+                                      Delta_med=("Delta", "median"), F_med=("F", "median"), P_sum=("P", "sum"), B_W_sum=("B_W", "sum"),
+                                      R_sum=("R", "sum")).reset_index()
+        L += [_md(g, ".0f"), "", "All events:", "",
+              _md(evs.assign(first=evs["first"].str[:10])[["event_id", "origin", "key", "kind", "first", "D", "Delta", "Delta_all", "Delta_test", "F", "P",
+                                                            "n_commits", "B_W", "R", "later_fixes", "window_complete"]], ".0f"), ""]
     fp = OUT / "pre_event" / "features.csv"
     if fp.exists():
         f = pd.read_csv(fp)
         L += [f"Pre-event snapshots: {len(f)} ({int((f['status'] == 'ok').sum())} ok)", "",
-              _md(f[f["status"] != "ok"][["event_id", "status"]].head(20)), ""]
+              _md(f[[c for c in ("client", "key", "family", "role", "scope", "n_sites", "H", "A", "Lambda", "hardwired", "ill_typed_pkgs", "status")
+                     if c in f]]), ""]
+    m = OUT / "pq" / "effort_model.json"
+    if m.exists():
+        L += ["Association and effort model:", "", "```", m.read_text()[:9000], "```", ""]
 
     # RQ4
     L += ["## RQ4: post-quantum cost", ""]
-    m = OUT / "pq" / "effort_model.json"
-    if m.exists():
-        L += ["Effort model:", "", "```", m.read_text()[:4000], "```", ""]
     for name, title in (("delta_pq.csv", "Predicted churn Delta_PQ(c, r)"), ("resources.csv", "Resource model"),
                         ("blocks.log", "Block sampling")):
         p = OUT / "pq" / name
-        if p.exists():
-            body = p.read_text() if name.endswith(".log") else _md(pd.read_csv(p))
+        if p.exists() and p.stat().st_size > 2:
+            body = p.read_text() if name.endswith(".log") else _md(pd.read_csv(p), ".3f")
             L += [f"{title}:", "", body, ""]
     b = OUT / "bench" / "results.csv"
     if b.exists():

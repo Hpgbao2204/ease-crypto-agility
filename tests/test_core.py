@@ -1,0 +1,96 @@
+"""Fast checks of the rules that the measurements rest on: `python -m pytest tests`."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats as st
+
+from cascan import agility, blocks, catalog, config, inventory, mining, stats, tscg
+
+
+@pytest.mark.parametrize("leaf,family,lang,expected", [
+    ("Sign", "sig", "go", "sign"), ("VerifySignature", "sig", "go", "verify"), ("Ecrecover", "sig", "go", "verify"),
+    ("sha256", "hash", "rust", "hash"), ("encrypt", "sym", "rust", "encrypt"), ("Pbkdf2", "kdf", "go", "kdf"),
+    ("from_bytes", "sig", "rust", None), ("getPublicKey", "sig", "java", None), ("Write", "hash", "go", None),
+])
+def test_operation(leaf, family, lang, expected):
+    assert catalog.operation(leaf, family, lang) == expected
+
+
+@pytest.mark.parametrize("bits,expected", [
+    ((0, 1, 1, 1, 0), 4), ((0, 1, 1, 0, 1), 3), ((0, 1, 0, 1, 1), 2), ((1, 1, 1, 1, 1), 1), ((1, 1, 1, 1, 0), 0), ((0, 0, 1, 1, 0), 0)])
+def test_level(bits, expected):
+    assert agility.level(*map(bool, bits)) == expected
+
+
+def test_score_bounds_and_effect_of_hardwired_sites():
+    assert agility.score(pd.Series([4, 4])) == 1.0
+    assert agility.score(pd.Series([0, 0])) == 0.0
+    assert agility.score(pd.Series([4] * 9 + [0])) > agility.score(pd.Series([4] * 5 + [0] * 5)) > 0
+
+
+def test_entropy():
+    assert agility.entropy(pd.Series(["a"] * 5), 10) == 0
+    assert agility.entropy(pd.Series(list("abcd")), 4) == pytest.approx(1)
+
+
+def test_scheme_selection():
+    assert agility.selects_scheme("switch k := key.(type) { case *secp256k1.PubKey: a() ; case ed25519.PubKey: b() }")
+    assert agility.selects_scheme("match sig { Signature::Ed25519(s) => a(), Signature::Secp256k1(s) => b() }")
+    assert not agility.selects_scheme("match result { Ok(x) => x, Err(e) => return }")
+
+
+@pytest.mark.parametrize("line,names", [
+    ('blst = "0.3"', ["blst"]), ('k256 = { version = "0.13", features = ["ecdsa"] }', ["k256"]),
+    ('bls = { path = "../crypto/bls" }', []), ("github.com/supranational/blst v0.3.11", ["supranational", "blst"]),
+    ("github.com/x/blst v0.3.11 // indirect", []), ("implementation 'org.bouncycastle:bcprov-jdk18on:1.78'", ["bcprov-jdk18on"]),
+    ('<PackageReference Include="Nethermind.Crypto.Bls" />', ["Nethermind.Crypto.Bls"])])
+def test_dependency_names(line, names):
+    assert mining.dep_names(line) == names
+
+
+def test_statistics():
+    assert stats.kappa(list("aabb"), list("aabb")) == 1
+    assert stats.kappa(list("abab"), list("aabb")) == pytest.approx(0)
+    assert stats.holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+    assert stats.cliffs_delta([3, 4], [1, 2]) == 1
+    assert stats.kendalls_w(np.array([[1, 1], [2, 2], [3, 3]])) == pytest.approx(1)
+    rng = np.random.default_rng(0)
+    z = rng.normal(size=300)
+    x, y = z + rng.normal(size=300) * .3, z + rng.normal(size=300) * .3
+    assert st.spearmanr(x, y)[0] > .8 and abs(stats.partial_spearman(x, y, z)) < .15
+
+
+def test_block_parsers():
+    assert blocks._proto_count(bytes([0x0A, 1, 0, 0x12, 1, 0, 0x1A, 2, 9, 9, 0x1A, 1, 9]), 3) == 2
+    tx = {"vin": [{"witness": ["30" + "00" * 70, "02" + "00" * 32]}, {"witness": ["ab" * 64]}]}
+    assert blocks._btc_signatures(tx) == 2
+
+
+def test_inventory_end_to_end(tmp_path, monkeypatch):
+    """A small Rust client: one direct hash, one signature through a client module, one accessor."""
+    src = tmp_path / "repo" / "app" / "src"
+    (src / "crypto").mkdir(parents=True)
+    (tmp_path / "repo" / "app" / "Cargo.toml").write_text('[package]\nname = "app"\n')
+    (src / "crypto" / "mod.rs").write_text(
+        "use k256::ecdsa::SigningKey;\npub fn sign_payload(k: &SigningKey, m: &[u8]) -> Vec<u8> { k.sign_prehash(m) }\n")
+    (src / "main.rs").write_text(
+        "use sha2::{Digest, Sha256};\nuse crate::crypto::sign_payload;\n"
+        "fn run(m: &[u8]) {\n    let d = Sha256::digest(m);\n    let s = sign_payload(&key(), &d);\n    let t = d.len();\n}\n")
+    for mod in (inventory, agility):
+        monkeypatch.setattr(mod, "OUT", tmp_path / "out")
+    files = sorted((tmp_path / "repo").rglob("*.rs"))
+    e, f = tmp_path / "e.jsonl", tmp_path / "f.jsonl"
+    tscg.build(tmp_path / "repo", "rust", files, e, f)
+    df, _ = inventory.build("reth", "rust", e, f, "src:")
+    got = {(r.line, r.family, r.op, bool(r.omega)) for r in df.itertuples()}
+    assert (4, "hash", "hash", False) in got
+    assert not any(line == 6 for line, *_ in got)
+
+
+def test_config_is_consistent():
+    cfg = config.load()
+    wire = agility.wire_table()
+    assert {c.id for c in cfg.clients} == set(wire)
+    assert all(set(t) == {"tx", "cons", "p2p", "key", "vm"} for t in wire.values())

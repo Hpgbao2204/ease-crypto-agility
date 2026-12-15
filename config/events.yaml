@@ -1,0 +1,59 @@
+# Algorithm migrations searched in repository history (RQ3).
+#
+# specs: changes that a public specification defines. For every listed client, the commits whose subject matches
+# `match` (and, for merge commits, the commits of the merged branch) form one event. An event exists only if git
+# history contains such commits; raters then confirm or reject it. `family` and `role` say which sites of the
+# pre-event snapshot describe the code that had to change. `kind`: add | replace.
+# libraries: names of cryptographic dependencies. A commit that changes the set of libraries a client depends on
+# (the name appears in no manifest before, or in none after) starts a library event; a version bump does not.
+el: &el [go-ethereum, nethermind, besu, reth]
+cl: &cl [prysm, lighthouse, teku]
+specs:
+  - {id: eip-2537,  family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?2537|bls12[-_ ]?381.*precompile|precompile.*bls12|bls precompile'}
+  - {id: p256,      family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?7951|rip-?7212|secp256r1|p256_?verify|p-?256.*precompile'}
+  - {id: eip-4844,  family: sig,  role: tx,   kind: add, clients: *el, match: 'kzg|eip-?4844|\bblob (tx|transaction|proof|commitment|sidecar)'}
+  - {id: eip-7594,  family: sig,  role: cons, kind: add, clients: [go-ethereum, nethermind, besu, reth, prysm, lighthouse, teku], match: 'eip-?7594|peerdas|cell[- ]?proof|data column'}
+  - {id: eip-152,   family: hash, role: vm,   kind: add, clients: *el, match: 'eip-?152\b|blake2[bf]f?.*precompile|precompile.*blake2|blake2 ?f'}
+  - {id: eip-196,   family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?19[67]\b|eip-?1108|(bn256|bn254|alt_?bn128).*(precompile|pairing)|(precompile|pairing).*(bn256|bn254|alt_?bn128)'}
+  - {id: cl-kzg,    family: sig,  role: cons, kind: add, clients: *cl, match: 'kzg|trusted setup'}
+  - {id: cl-blst,   family: sig,  role: cons, kind: replace, clients: *cl, match: '\bblst\b|herumi|\bmilagro\b|\bmikuli\b'}
+  - {id: eip-2335,  family: kdf,  role: key,  kind: add, clients: *cl, match: 'eip-?2335|(bls|encrypted|validator).*keystore|keystore.*(decrypt|encrypt|scrypt|pbkdf2)'}
+  - {id: bip-340,   family: sig,  role: tx,   kind: add, clients: [bitcoin], match: 'bip-?34[012]|taproot|tapscript|schnorr'}
+  - {id: bip-324,   family: kem,  role: p2p,  kind: add, clients: [bitcoin], match: 'bip-?324|v2 ?transport|v2 p2p|ellswift'}
+  - {id: bip-327,   family: sig,  role: key,  kind: add, clients: [bitcoin], match: 'bip-?327|musig'}
+  - {id: libsecp,   family: sig,  role: tx,   kind: replace, clients: [bitcoin], match: 'openssl|libsecp256k1.*(valid|verif|sign|switch|use)|(switch|use).*libsecp256k1'}
+  - {id: simd-0075, family: sig,  role: vm,   kind: add, clients: [agave], match: 'secp256r1|simd-?0*75'}
+  - {id: agave-bls, family: sig,  role: cons, kind: add, clients: [agave], match: '\bbls\b|bls12|bls[-_ ](sig|key|pubkey|vote|cert)'}
+  - {id: agave-bn,  family: sig,  role: vm,   kind: add, clients: [agave], match: 'alt_?bn128|bn254'}
+  - {id: agave-poseidon, family: hash, role: vm, kind: add, clients: [agave], match: 'poseidon'}
+  - {id: comet-bls, family: sig,  role: cons, kind: add, clients: [cometbft, cosmos-sdk], match: 'bls12|\bbls\b'}
+  - {id: comet-sr,  family: sig,  role: cons, kind: add, clients: [cometbft, cosmos-sdk], match: 'sr25519|schnorrkel'}
+  - {id: comet-k1,  family: sig,  role: cons, kind: add, clients: [cometbft], match: 'secp256k1'}
+  - {id: cosmos-r1, family: sig,  role: tx,   kind: add, clients: [cosmos-sdk], match: 'secp256r1|webauthn|passkey'}
+  - {id: cosmos-ed, family: sig,  role: cons, kind: add, clients: [cosmos-sdk], match: 'ed25519'}
+  - {id: comet-conn, family: sig,  role: p2p,  kind: replace, clients: [cometbft], match: 'secret ?conn|merlin|x25519'}
+  - {id: fabric-ed, family: sig,  role: key,  kind: add, clients: [fabric], match: 'ed25519'}
+  - {id: fabric-bccsp, family: sig, role: key, kind: replace, clients: [fabric], match: 'bccsp|\bcsp\b'}
+  - {id: sui-r1,    family: sig,  role: tx,   kind: add, clients: [sui], match: 'secp256r1|passkey|webauthn'}
+  - {id: sui-k1,    family: sig,  role: tx,   kind: add, clients: [sui], match: 'secp256k1'}
+  - {id: sui-zk,    family: sig,  role: tx,   kind: add, clients: [sui], match: 'zk ?login|openid sig'}
+  - {id: sui-bls,   family: sig,  role: cons, kind: replace, clients: [sui], match: 'bls12|\bbls\b'}
+  - {id: sui-multisig, family: sig, role: tx, kind: add, clients: [sui], match: 'multi-?sig'}
+  - {id: aptos-k1,  family: sig,  role: tx,   kind: add, clients: [aptos-core], match: 'secp256k1'}
+  - {id: aptos-r1,  family: sig,  role: tx,   kind: add, clients: [aptos-core], match: 'secp256r1|webauthn|passkey'}
+  - {id: aptos-keyless, family: sig, role: tx, kind: add, clients: [aptos-core], match: 'keyless|zk ?id|oidb'}
+  - {id: aptos-bls, family: sig,  role: cons, kind: replace, clients: [aptos-core], match: 'bls12|\bbls\b'}
+  - {id: aptos-slh, family: sig,  role: tx,   kind: add, clients: [aptos-core], match: 'slh[-_ ]?dsa|post[- ]quantum'}
+  - {id: dot-beefy-bls, family: sig, role: cons, kind: add, clients: [polkadot-sdk], match: 'bls12|bls377|bls381|\bbls\b'}
+  - {id: dot-ecdsa, family: sig,  role: tx,   kind: add, clients: [polkadot-sdk], match: '\becdsa\b|secp256k1'}
+  - {id: dot-sr,    family: sig,  role: tx,   kind: replace, clients: [polkadot-sdk], match: 'sr25519|schnorrkel'}
+  - {id: dot-bander, family: sig, role: cons, kind: add, clients: [polkadot-sdk], match: 'bandersnatch|sassafras'}
+  - {id: dot-p256,  family: sig,  role: vm,   kind: add, clients: [polkadot-sdk], match: 'secp256r1|p256|rip-?7212|webauthn|passkey'}
+  - {id: dot-litep2p, family: kem, role: p2p, kind: replace, clients: [polkadot-sdk], match: 'litep2p|libp2p.*noise|\bnoise\b'}
+libraries:
+  sig: 'btcec|secp256k1(-v4|fx)?|libsecp256k1\w*|k256|p256|p384|ecdsa|curve25519-dalek\w*|ed25519(-dalek|-zebra|-consensus|_dalek)?|schnorrkel|blst(rs|_aptos)?|bls(12_381|-signatures|-eth-go-binary|_on_arkworks)?|herumi|milagro\w*|mikuli\w*|jblst|bls12-?381\w*|gnark-crypto|bn256|substrate-bn|ark-(bn254|bls12-381|ec|ed-on-bls12-377)|c-kzg(-4844)?|rust-kzg\w*|go-kzg(-4844)?|ckzg\w*|jc-kzg-4844|fastcrypto\w*|halo2\w*|w3f-bls|bandersnatch\w*|go-schnorrkel|circl|slh-dsa|ml-dsa|fips20[456]|pqcrypto\w*|liboqs\w*|oqs|falcon\w*|bouncycastle\w*|BouncyCastle\w*|Secp256k1\.\w+|Nethermind\.Crypto\.\w+|Ckzg\w*|dalek|ring|openssl'
+  hash: 'sha2|sha3|tiny-keccak|keccak\w*|ripemd(160)?|blake2\w*|blake3|sha256-simd|poseidon\w*|light-poseidon|gohashtree|ethereum_hashing'
+  kem: 'x25519-dalek|snow|ecies\w*|chacha20poly1305|aes-gcm|hpke|ml-kem|kyber\w*'
+  kdf: 'scrypt|pbkdf2|hkdf|argon2'
+# subjects that never describe a migration of the client's own algorithms
+noise: '^\s*(\[?(docs?|ci|test(s|ing)?|chore\(deps\S*|build\(deps\S*|deps|changelog|release)\]?\b.*[:/(]|bump\b|update (dependencies|crate|cargo\.lock|changelog)|\w* ?(typo|lint|clippy|fmt)\b|backport\b|merge (master|main|develop|branch))'

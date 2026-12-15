@@ -14,17 +14,49 @@ schemes:
 
 pq_schemes: [ml-dsa-44, ml-dsa-65, fn-dsa-512, slh-dsa-128s, slh-dsa-128f]
 
-# Chains whose block space limits transactions. `baseline` is the scheme in use; `pk_on_chain` says whether a
-# transaction carries the public key (Bitcoin witness, Cosmos/Aptos authenticators) or recovers it (Ethereum).
+# Chains whose block space limits transactions. `base_pk`: share of the public key that an authorization carries today
+# (0 if it is recovered from the signature). Scenarios bracket the design space: `pk` is 1 if every authorization carries
+# the new public key and 0 if the chain stores it once and references it; `unit` is the price of one added byte in units
+# of the block limit (weight units, gas, or bytes).
+ecrecover_gas: 3000        # precompile price; scaled by the measured ratio of verification times
 chains:
-  bitcoin:  {baseline: ecdsa-secp256k1, pk_on_chain: true,  limit: weight, block_limit: 4000000, witness_discount: 4}
-  ethereum: {baseline: ecdsa-secp256k1-recoverable, pk_on_chain: true, limit: gas, calldata_gas_per_byte: 16}
-  cosmos:   {baseline: ecdsa-secp256k1, pk_on_chain: true,  limit: bytes}
-  solana:   {baseline: ed25519, pk_on_chain: true, limit: bytes, packet_bytes: 1232}
-  aptos:    {baseline: ed25519, pk_on_chain: true,  limit: bytes}
+  bitcoin:
+    baseline: ecdsa-secp256k1
+    base_pk: 1
+    limit: weight
+    slot_seconds: 600
+    scenarios:
+      - {name: "witness discount", pk: 1, unit: 1}          # BIP-141: a witness byte weighs 1
+      - {name: "no discount",      pk: 1, unit: 4}
+  ethereum:
+    baseline: ecdsa-secp256k1-recoverable
+    base_pk: 0
+    limit: gas
+    slot_seconds: 12
+    scenarios:
+      - {name: "16 gas/B, registered key", pk: 0, unit: 16}  # EIP-2028, non-zero byte
+      - {name: "16 gas/B, key in tx",      pk: 1, unit: 16}
+      - {name: "40 gas/B, key in tx",      pk: 1, unit: 40}  # EIP-7623 floor price, non-zero byte
+  cosmos:
+    baseline: ecdsa-secp256k1
+    base_pk: 1
+    limit: bytes
+    slot_seconds: 6
+    scenarios:
+      - {name: "registered key", pk: 0, unit: 1}
+      - {name: "key in tx",      pk: 1, unit: 1}
+  solana:
+    baseline: ed25519
+    base_pk: 1
+    limit: bytes
+    slot_seconds: 0.4
+    packet_bytes: {legacy: 1232, v1: 4096}     # packet limit; v1 transactions (SIMD-0296)
+    scenarios:
+      - {name: "registered key", pk: 0, unit: 1}
+      - {name: "key in tx",      pk: 1, unit: 1}
 
-# Consensus layer of Ethereum: per-slot attester count N must come from a cited source or a live query; leave null to skip.
-ethereum_cl: {attesters_per_slot: null, aggregates_per_slot: 64, source: null}
+# Ethereum consensus layer. The number of attesters per slot is read from the beacon API during `blocks`.
+ethereum_cl: {aggregates_per_slot: 8, slot_seconds: 12}      # EIP-7549: at most 8 on-chain aggregates per block
 
 # Public endpoints for block sampling (read-only, no keys). Any that fails is skipped and logged.
 endpoints:
@@ -32,5 +64,5 @@ endpoints:
   ethereum: https://ethereum-rpc.publicnode.com
   cosmos:   https://cosmos-rest.publicnode.com
   solana:   https://api.mainnet-beta.solana.com
-  aptos:    https://fullnode.mainnet.aptoslabs.com/v1
-blocks_per_chain: 300
+  beacon:   https://ethereum-beacon-api.publicnode.com
+blocks_per_chain: {bitcoin: 300, ethereum: 300, cosmos: 300, solana: 100}

@@ -32,4 +32,4 @@ test_file_patterns: ['_test\.go$', '(^|_)(test|tests|mock|mocks|testing|testutil
                      '_test_?(utils?|helpers?)\.(go|rs|cpp|h)$', 'Tests?\.(java|cs)$', '(Test|Mock)(Util|Utils|Fixture|Fixtures|Helper|Data|Case|Base)\w*\.(java|cs)$',
                      '^(Test|Mock)[A-Z]\w*\.(java|cs)$', 'Benchmarks?\.(java|cs)$',
                      # generated code
-                     '^bench\w*\.rs$', '\.pb(\.gw)?\.go$', '\.pulsar\.go$', '_gen\.go$', '^gen_.*\.go$', '\.g\.cs$', '\.Designer\.cs$']
+                     '^bench\w*\.rs$', '\.pb(\.gw)?\.go$', '\.ssz\.go$', '^\w+\.v\d+(alpha\d+|beta\d+)?\.(serde\.)?rs$', '\.pulsar\.go$', '_gen\.go$', '^gen_.*\.go$', '\.g\.cs$', '\.Designer\.cs$']

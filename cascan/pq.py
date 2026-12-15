@@ -1,184 +1,225 @@
-"""Stage 5 (RQ4): effort model calibrated on past migrations and resource model for post-quantum signatures.
+"""Stage 5 (RQ3 and RQ4): association of agility with migration effort, effort model, and resource model.
 
-Effort model: log(1 + Delta) = b0 + b1 log(1 + |S|) + b2 H + b3 A + b4 log(1 + Lambda) over migration events, with the
-features measured on the snapshot before each event (pre-event inventory) for the event's algorithm family.
-Reported: coefficients with bootstrap 95% CIs, R^2, leave-one-out error, and Spearman correlations between the agility
-score and effort (the criterion check of the agility scale used in RQ2/RQ3). Predictions Delta_PQ(c, r) use the
-features of the pinned release for the quantum-vulnerable sites of each role.
-
-Resource model: per chain, Delta_tx(Sigma) = k (|sig_S| - |sig_0| + chi (|pk_S| - |pk_0|)) and the relative
-throughput theta(Sigma) = u / (u + Delta_tx) where u is the mean per-transaction budget usage (bytes, weight, or gas).
+Association: Spearman's rho between hard-wiredness 1 - A and effort (Delta, D, F, B_W) over the confirmed events,
+raw and partial with the number of sites held constant; 95% intervals resample whole clients.
+Effort model: log(1 + Delta) = b0 + b1 log(1 + |S|) + b2 H + b3 (1 - A) + b4 log(1 + Lambda), fitted only if at least
+MIN_EVENTS events are available. It is judged by leave-one-client-out error against the median of the training events
+(skill = 1 - MAE / MAE_median); predictions for a post-quantum migration are marked usable only if skill > 0.
+Resource model: bytes, gas, and time of post-quantum signatures under the scenarios of config/pq.yaml, with block
+bootstrap intervals for the relative throughput theta.
 """
 from __future__ import annotations
 
 import glob
-import math
+import json
 
 import numpy as np
 import pandas as pd
 import yaml
-from scipy import stats
+from scipy import stats as st
 
+from . import agility, stats, validate
 from .config import OUT, ROOT
 
-KEY_FAMILY = {"schnorr": "sig", "ecdsa-secp256k1": "sig", "ecdsa-p256": "sig", "ed25519": "sig", "sr25519": "sig",
-              "bls12-381": "sig", "bn254": "sig", "kzg": "sig", "ecies/noise": "kem", "keccak/sha": "hash",
-              "kdf/keystore": "kdf", "pq": "sig"}
-FEATURES = ["log_sites", "H", "A", "log_leak"]
-
-
-def _truthy(s):
-    return s.astype(str).str.lower().isin(("1", "true", "yes", "y", "event"))
+FEATURES = ["log_sites", "H", "B", "log_leak"]        # B = 1 - A
+MIN_EVENTS = 20
+PUBLIC_KEY_ROLES = ("tx", "cons", "p2p", "vm", "key")
 
 
 def events_table() -> pd.DataFrame:
-    """Events with labels when raters have labelled them, otherwise the `likely` heuristic (flagged)."""
-    frames = [pd.read_csv(f, keep_default_na=False) for f in glob.glob(str(OUT / "mining" / "*.events.csv"))]
-    frames = [f for f in frames if len(f)]
+    """Events that the raters confirmed; before labelling, every mined event, flagged `unlabelled`."""
+    frames = [pd.read_csv(f, keep_default_na=False) for f in sorted(glob.glob(str(OUT / "mining" / "*.events.csv"))) if
+              open(f).read(2).strip()]
     if not frames:
         return pd.DataFrame()
     ev = pd.concat(frames, ignore_index=True)
-    if "likely" not in ev:
-        ev["likely"] = ev["kind"] != "change"
-    ev["likely"] = ev["likely"].fillna(ev["kind"] != "change")
-    labelled = ev["label"].astype(str).str.strip() != ""
-    if labelled.any():
-        ev = ev[_truthy(ev["label"])].assign(selection="labelled")
-    else:
-        ev = ev[_truthy(ev["likely"])].assign(selection="heuristic")
-    return ev
+    gold = validate.gold("events", "is_migration")
+    if gold is None:
+        return ev.assign(selection="unlabelled")
+    ev["_k"] = ev["client"] + "|" + ev["key"] + "|" + ev["commits"].str.split().str[0]
+    yes = {k for k, v in gold.items() if v == "yes"}
+    return ev[ev["_k"].isin(yes)].drop(columns="_k").assign(selection="labelled")
 
 
-def fit_effort(ev: pd.DataFrame, feats: pd.DataFrame, n_boot=2000, seed=7) -> dict:
-    df = ev.merge(feats, on="event_id", how="inner")
-    df = df[df["n_sites"] > 0]
-    out = {"n_events": len(df), "n_clients": df["client"].nunique() if len(df) else 0}
-    if len(df) < 8:
-        out["note"] = "fewer than 8 events with pre-event features; model not fitted"
-        return out
-    df = df.assign(y=np.log1p(df["Delta"].astype(float)), log_sites=np.log1p(df["n_sites"]),
-                   log_leak=np.log1p(df["Lambda"]))
-    X = np.column_stack([np.ones(len(df))] + [df[f].to_numpy(float) for f in FEATURES])
-    y = df["y"].to_numpy()
-    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
-    pred = X @ beta
-    r2 = 1 - ((y - pred) ** 2).sum() / ((y - y.mean()) ** 2).sum()
-    loo = []
-    for i in range(len(y)):
-        m = np.ones(len(y), bool)
-        m[i] = False
-        b, *_ = np.linalg.lstsq(X[m], y[m], rcond=None)
-        loo.append(abs(X[i] @ b - y[i]))
-    rng = np.random.default_rng(seed)
-    boots = []
-    for _ in range(n_boot):
-        idx = rng.integers(0, len(y), len(y))
-        b, *_ = np.linalg.lstsq(X[idx], y[idx], rcond=None)
-        boots.append(b)
-    boots = np.array(boots)
+def _ols(X, y):
+    return np.linalg.lstsq(X, y, rcond=None)[0]
+
+
+def _design(df):
+    return np.column_stack([np.ones(len(df)), np.log1p(df["n_sites"].astype(float)), df["H"].astype(float),
+                            1 - df["A"].astype(float), np.log1p(df["Lambda"].astype(float))])
+
+
+def fit_effort(ev: pd.DataFrame, feats: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
+    ok = feats[feats["status"] == "ok"] if len(feats) else feats
+    ev = ev.assign(first_commit=ev["commits"].str.split().str[0])
+    cols = ["client", "first_commit", "family", "role", "n_sites", "H", "A", "Lambda", "hardwired", "scope"]
+    df = ev.merge(ok[cols].fillna({"role": ""}).drop_duplicates(cols[:4]), on=cols[:4], how="inner") if len(ok) else ev.iloc[0:0]
+    out = {"n_confirmed_events": len(ev), "n_with_snapshot": len(df)}
+    df = df[df["n_sites"] > 0] if len(df) else df
+    df = df.reset_index(drop=True)
+    out.update(n_events=len(df), n_clients=int(df["client"].nunique()) if len(df) else 0,
+               no_prior_sites=out["n_with_snapshot"] - len(df))
+    if len(df) < 8 or df["client"].nunique() < 4:
+        out["note"] = "too few events with a pre-event inventory for any association"
+        return out, df
+    df["B"] = 1 - df["A"].astype(float)
+    df["log_sites"], df["log_leak"] = np.log1p(df["n_sites"].astype(float)), np.log1p(df["Lambda"].astype(float))
+    assoc = {}
+    for target in ("Delta", "Delta_all", "D", "F", "P", "B_W"):
+        y = pd.to_numeric(df[target], errors="coerce")
+        d = df.assign(y=y).dropna(subset=["y"])
+        rho, p = st.spearmanr(d["B"], d["y"])
+        assoc[target] = {
+            "rho": float(rho), "p": float(p), "ci95": stats.cluster_bootstrap(d, "client", lambda g: st.spearmanr(g["B"], g["y"])[0]),
+            "partial_rho_given_size": stats.partial_spearman(d["B"], d["y"], d["n_sites"]),
+            "partial_ci95": stats.cluster_bootstrap(d, "client", lambda g: stats.partial_spearman(g["B"], g["y"], g["n_sites"])),
+            "rho_H": float(st.spearmanr(d["H"], d["y"])[0]), "rho_Lambda": float(st.spearmanr(d["Lambda"], d["y"])[0]),
+            "rho_size": float(st.spearmanr(d["n_sites"], d["y"])[0])}
+    # defects follow churn: hold churn constant as well
+    d = df.assign(y=pd.to_numeric(df["B_W"], errors="coerce")).dropna(subset=["y"])
+    d = d[d["window_complete"].astype(str) == "True"]
+    if len(d) >= 8:
+        assoc["B_W"]["partial_rho_given_churn"] = stats.partial_spearman(d["B"], d["y"], d["Delta"])
+        assoc["B_W"]["n_window_complete"] = len(d)
+    for target, q in zip(assoc, stats.holm([a["p"] for a in assoc.values()])):
+        assoc[target]["p_holm"] = q
+    out["association_with_hardwiredness"] = assoc
+    if len(df) < MIN_EVENTS:
+        out["note"] = f"fewer than {MIN_EVENTS} events: regression not fitted, association only"
+        return out, df
+    X, y = _design(df), np.log1p(df["Delta"].astype(float)).to_numpy()
+    beta = _ols(X, y)
     names = ["intercept"] + FEATURES
-    out["coef"] = {n: {"beta": float(beta[i]), "ci95": [float(np.percentile(boots[:, i], 2.5)),
-                                                        float(np.percentile(boots[:, i], 97.5))]} for i, n in enumerate(names)}
-    out["r2"], out["loo_mae_log"] = float(r2), float(np.mean(loo))
-    for target in ("Delta", "D"):
-        rho, p = stats.spearmanr(df["A"], df[target].astype(float))
-        bs = []
-        for _ in range(n_boot):
-            idx = rng.integers(0, len(df), len(df))
-            bs.append(stats.spearmanr(df["A"].iloc[idx], df[target].astype(float).iloc[idx])[0])
-        out[f"spearman_A_{target}"] = {"rho": float(rho), "p": float(p),
-                                       "ci95": [float(np.nanpercentile(bs, 2.5)), float(np.nanpercentile(bs, 97.5))]}
-    out["beta_vector"] = [float(b) for b in beta]
-    return out
+    out["coef"] = {n: {"beta": float(beta[i]), "ci95": stats.cluster_bootstrap(
+        df, "client", lambda g, i=i: _ols(_design(g), np.log1p(g["Delta"].astype(float)).to_numpy())[i])} for i, n in enumerate(names)}
+    res = y - X @ beta
+    out["r2"] = float(1 - (res ** 2).sum() / ((y - y.mean()) ** 2).sum())
+    err, base = np.empty(len(y)), np.empty(len(y))
+    for c in df["client"].unique():
+        te = (df["client"] == c).to_numpy()
+        err[te] = y[te] - X[te] @ _ols(X[~te], y[~te])
+        base[te] = y[te] - np.median(y[~te])
+    out["loco"] = {"mae_log": float(np.abs(err).mean()), "mae_log_median_baseline": float(np.abs(base).mean()),
+                   "skill": float(1 - np.abs(err).mean() / np.abs(base).mean()),
+                   "residual_q05": float(np.quantile(err, .05)), "residual_q95": float(np.quantile(err, .95))}
+    out["usable_for_prediction"] = out["loco"]["skill"] > 0
+    out["beta_vector"] = beta.tolist()
+    return out, df
 
 
 def current_features() -> pd.DataFrame:
-    """Features of quantum-vulnerable public-key sites per (client, role) at the pinned release."""
+    """Features of the quantum-vulnerable public-key sites per (client, role) at the pinned release."""
     rows = []
-    for f in glob.glob(str(OUT / "agility" / "*.sites.csv")):
-        if "@" in f:
+    for f in sorted(glob.glob(str(OUT / "agility" / "*.sites.csv"))):
+        if "@" in f or open(f).read(2).strip() == "":
             continue
         s = pd.read_csv(f, keep_default_na=False)
-        if s.empty:
-            continue
-        s["qv"] = s["qv"].astype(str).str.lower() == "true"
-        s["tau"] = s["tau"].astype(str).str.lower() == "true"
-        s = s[s["qv"]].assign(role=s["roles"].str.split(",")).explode("role")
-        s = s[s["role"] != ""]
-        for (c, r), g in s.groupby(["client", "role"]):
-            p = g["module"].value_counts(normalize=True)
-            h = -(p * np.log(p)).sum() / math.log(max(2, p.size + 1))
-            rows.append({"client": c, "role": r, "n_sites": len(g), "H": h, "A": g["level"].mean() / 4,
-                         "Lambda": g.loc[g["tau"], "fn"].nunique()})
+        for role in PUBLIC_KEY_ROLES:
+            x = agility.features(s, "kem" if role == "p2p" else "sig", role, qv_only=True) if len(s) else {"n_sites": 0}
+            if x["n_sites"]:
+                rows.append({"client": s["client"].iloc[0], "role": role, **x})
     return pd.DataFrame(rows)
 
 
-def predict(model: dict, cur: pd.DataFrame) -> pd.DataFrame:
-    if "beta_vector" not in model or cur.empty:
-        return cur.assign(Delta_PQ=np.nan)
-    b = np.array(model["beta_vector"])
-    X = np.column_stack([np.ones(len(cur)), np.log1p(cur["n_sites"]), cur["H"], cur["A"], np.log1p(cur["Lambda"])])
-    return cur.assign(Delta_PQ=np.expm1(X @ b).round(0))
+def predict(model: dict, cur: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
+    """Delta_PQ with a 90% interval from leave-one-client-out residuals. If the model has no skill, the only
+    defensible reference is the distribution of past events, which is reported instead."""
+    if cur.empty:
+        return cur
+    if "beta_vector" in model:
+        mu = _design(cur) @ np.array(model["beta_vector"])
+        lo, hi = model["loco"]["residual_q05"], model["loco"]["residual_q95"]
+        cur = cur.assign(Delta_PQ=np.expm1(mu).round(), lo90=np.expm1(mu + lo).round(), hi90=np.expm1(mu + hi).round(),
+                         usable=model["usable_for_prediction"])
+    if len(events):
+        d = events["Delta"].astype(float)
+        cur = cur.assign(past_median=d.median(), past_q25=d.quantile(.25), past_q75=d.quantile(.75))
+    return cur
 
 
-def resources(blocks: pd.DataFrame, bench: pd.DataFrame | None) -> pd.DataFrame:
-    cfg = yaml.safe_load((ROOT / "config" / "pq.yaml").read_text())
+# ---------------------------------------------------------------- resource model
+def _ratio(num: np.ndarray, den: np.ndarray) -> float:
+    return float(num.sum() / den.sum())
+
+
+def resources(blocks: pd.DataFrame, bench: pd.DataFrame | None, n_boot: int = 2000, seed: int = 7) -> pd.DataFrame:
+    cfg = yaml.safe_load((ROOT / "config" / "pq.yaml").read_text(encoding="utf-8"))
     sch = cfg["schemes"]
+    rng = np.random.default_rng(seed)
+
+    def t_us(scheme):
+        if bench is None or not len(bench):
+            return None
+        v = bench[(bench["scheme"] == scheme.replace("-recoverable", "")) & (bench["op"] == "verify")]["median_us"]
+        return float(v.iloc[0]) if len(v) else None
+
     rows = []
     for chain, cc in cfg["chains"].items():
-        b = blocks[blocks["chain"] == chain] if len(blocks) else pd.DataFrame()
-        b = b[b.get("n_tx", pd.Series(dtype=float)) > 0] if len(b) else b
+        b = blocks[blocks["chain"] == chain] if len(blocks) else pd.DataFrame(columns=["n_tx"])
+        usage_col = {"weight": "weight", "gas": "gas_used", "bytes": "bytes"}[cc["limit"]]
+        usable = len(b) > 0 and usage_col in b and b[usage_col].notna().any()
+        if usable:
+            b = b[(b["n_tx"] > 0) & b[usage_col].notna()]
+            ntx, use = b["n_tx"].to_numpy(float), b[usage_col].to_numpy(float)
+            auth = b["auth_per_tx"].astype(float).fillna(b["auth_per_tx"].astype(float).mean()).to_numpy() * ntx
+            boot = [rng.integers(0, len(b), len(b)) for _ in range(n_boot)]
         base = sch[cc["baseline"]]
-        k = float(b["auth_per_tx"].dropna().mean()) if len(b) and "auth_per_tx" in b and b["auth_per_tx"].notna().any() else 1.0
         for name in cfg["pq_schemes"]:
-            s = sch[name]
-            dtx = k * ((s["sig"] - base["sig"]) + (cc["pk_on_chain"] * (s["pk"] - base["pk"])))
-            row = {"chain": chain, "scheme": name, "k_auth": round(k, 2), "delta_tx_bytes": round(dtx, 1),
-                   "n_blocks": len(b)}
-            if len(b):
-                if cc["limit"] == "weight" and "weight" in b:
-                    u = (b["weight"] / b["n_tx"]).mean()
-                    row.update(mean_usage=round(u, 1), usage_unit="WU", theta=u / (u + dtx))  # witness bytes weigh 1
-                elif cc["limit"] == "gas" and "gas_used" in b:
-                    u = (b["gas_used"] / b["n_tx"]).mean()
-                    dg = cc["calldata_gas_per_byte"] * dtx
-                    row.update(mean_usage=round(u, 1), usage_unit="gas", theta=u / (u + dg))
-                elif "bytes" in b and b["bytes"].sum() > 0:
-                    u = (b["bytes"] / b["n_tx"]).mean()
-                    row.update(mean_usage=round(u, 1), usage_unit="B", theta=u / (u + dtx))
-            if chain == "solana":
-                # one signer: signature + its public key in the account list + about 200 B of message body
-                row["fits_in_packet"] = bool(s["sig"] + s["pk"] + 200 <= cc["packet_bytes"])
-            if bench is not None and len(bench):
-                v = bench[(bench["scheme"] == name) & (bench["op"] == "verify")]
-                v0 = bench[(bench["scheme"] == cc["baseline"].replace("-recoverable", "")) & (bench["op"] == "verify")]
-                if len(v) and len(v0):
-                    row["verify_us"] = float(v["median_us"].iloc[0])
-                    row["verify_ratio"] = float(v["median_us"].iloc[0] / v0["median_us"].iloc[0])
-            rows.append(row)
+            for sc in cc["scenarios"]:
+                k = _ratio(auth, ntx) if usable else 1.0
+                per_auth = sch[name]["sig"] + sc["pk"] * sch[name]["pk"] - base["sig"] - cc["base_pk"] * base["pk"]
+                extra_gas = 0.0
+                if cc["limit"] == "gas" and t_us(name) and t_us(cc["baseline"]):
+                    extra_gas = cfg["ecrecover_gas"] * (t_us(name) / t_us(cc["baseline"]) - 1)
+                per_auth_use = per_auth * sc["unit"] + extra_gas
+                row = {"chain": chain, "scheme": name, "scenario": sc["name"], "k_auth": k, "delta_auth_bytes": per_auth,
+                       "delta_tx_bytes": k * per_auth, "extra_verify_gas": round(extra_gas), "n_blocks": len(b) if usable else 0}
+                if usable:
+                    th = lambda i: use[i].sum() / (use[i].sum() + auth[i].sum() * per_auth_use)
+                    bs = [th(i) for i in boot]
+                    u = _ratio(use, ntx)
+                    row.update(mean_usage_per_tx=u, unit=cc["limit"], growth=1 + k * per_auth_use / u, theta=th(np.arange(len(b))),
+                               theta_lo=float(np.percentile(bs, 2.5)), theta_hi=float(np.percentile(bs, 97.5)))
+                    if t_us(name):
+                        row["verify_ms_per_block"] = _ratio(auth, np.ones(len(b))) * t_us(name) / 1000
+                        row["verify_share_of_slot"] = row["verify_ms_per_block"] / 1000 / cc["slot_seconds"]
+                if cc.get("packet_bytes"):     # a transaction must fit one packet: signature and key alone
+                    size = sch[name]["sig"] + sc["pk"] * sch[name]["pk"]
+                    row["fits_in_packet"] = ",".join(v for v, lim in cc["packet_bytes"].items() if size < lim) or "none"
+                rows.append(row)
     cl = cfg["ethereum_cl"]
-    if cl.get("attesters_per_slot"):
+    n = None
+    p = OUT / "pq" / "attesters.json"
+    if p.exists():
+        n = json.loads(p.read_text())["attesters_per_slot"]
+    if n:
         for name in cfg["pq_schemes"]:
-            rows.append({"chain": "ethereum-cl", "scheme": name,
-                         "delta_cons_bytes": cl["attesters_per_slot"] * sch[name]["sig"] - 96 * cl["aggregates_per_slot"]})
+            row = {"chain": "ethereum-cl", "scheme": name, "scenario": "no aggregation", "attesters_per_slot": n,
+                   "delta_cons_bytes": n * sch[name]["sig"] - 96 * cl["aggregates_per_slot"]}
+            if t_us(name):
+                row["verify_ms_per_block"] = n * t_us(name) / 1000
+                row["verify_share_of_slot"] = row["verify_ms_per_block"] / 1000 / cl["slot_seconds"]
+            rows.append(row)
     return pd.DataFrame(rows)
 
 
 def run():
-    import json
     d = OUT / "pq"
     d.mkdir(parents=True, exist_ok=True)
     ev = events_table()
     fpath = OUT / "pre_event" / "features.csv"
-    feats = pd.read_csv(fpath) if fpath.exists() else pd.DataFrame(columns=["event_id", "n_sites", "H", "A", "Lambda"])
-    model = fit_effort(ev, feats) if len(ev) else {"note": "no events"}
+    feats = pd.read_csv(fpath) if fpath.exists() else pd.DataFrame()
+    model, data = fit_effort(ev, feats) if len(ev) else ({"note": "no events"}, pd.DataFrame())
     model["selection"] = ev["selection"].iloc[0] if len(ev) else None
     (d / "effort_model.json").write_text(json.dumps(model, indent=1))
-    pred = predict(model, current_features())
+    data.to_csv(d / "effort_data.csv", index=False)
+    pred = predict(model, current_features(), ev)
     pred.to_csv(d / "delta_pq.csv", index=False)
-    blocks = pd.read_csv(d / "blocks.csv") if (d / "blocks.csv").exists() else pd.DataFrame()
+    bl = d / "blocks.csv"
+    blocks = pd.read_csv(bl) if bl.exists() and bl.stat().st_size > 2 else pd.DataFrame()
     bpath = OUT / "bench" / "results.csv"
-    bench = pd.read_csv(bpath) if bpath.exists() else None
+    bench = pd.read_csv(bpath) if bpath.exists() and bpath.stat().st_size > 60 else None
     res = resources(blocks, bench)
     res.to_csv(d / "resources.csv", index=False)
     return model, pred, res

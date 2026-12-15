@@ -3,14 +3,14 @@
 Commands (in pipeline order):
   fetch       clone or update bare mirrors and check out the pinned tags
   subjects    subject table (kLoC, commits, PRs)
-  analyze     call graph, inventory, agility for each client                      (RQ1, RQ2)
-  mine        migration candidates, events, SZZ defects, reverts                    (RQ3)
+  analyze     call graph, inventory, agility for each client                        (RQ1, RQ2)
+  mine        migration events with effort, defects, and reverts                    (RQ3)
   pre-event   inventory and agility on the snapshot before each event               (RQ3, RQ4)
   blocks      block samples from public endpoints                                   (RQ4)
-  pq          effort model, Delta_PQ per client and role, resource model            (RQ4)
-  sample      stratified samples for the two raters                                 (RQ1, RQ2)
-  baseline    grep baselines                                                        (RQ1)
-  evaluate    precision/recall and kappa once the samples are labelled              (RQ1, RQ2)
+  pq          association, effort model, and resource model                         (RQ3, RQ4)
+  tests       statistical tests on spread and agility                               (RQ1, RQ2)
+  sample      blinded sheets for the two raters (never overwrites existing sheets)  (RQ1-RQ3)
+  evaluate    precision, recall, agreement from the labelled sheets                 (RQ1-RQ3)
   report      write out/REPORT.md
 """
 from __future__ import annotations
@@ -52,6 +52,9 @@ def _each(stage, clients, fn):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(prog="cascan", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("fetch", "subjects", "analyze", "mine"):
@@ -64,15 +67,15 @@ def main(argv=None):
         if name == "analyze":
             p.add_argument("--cgo", action="store_true", help="Go front-end with cgo (needs gcc)")
     p = sub.add_parser("pre-event")
-    p.add_argument("--per-client", type=int, default=6)
+    p.add_argument("--max-library", type=int, default=None, help="cap on library events per client (seeded random draw)")
+    p.add_argument("--cgo", action="store_true")
     p = sub.add_parser("blocks")
     p.add_argument("--n", type=int, default=None)
     p.add_argument("--days", type=int, default=30)
-    for name in ("pq", "baseline", "evaluate", "report"):
+    for name in ("pq", "tests", "evaluate", "report"):
         sub.add_parser(name)
     p = sub.add_parser("sample")
-    p.add_argument("--sites", type=int, default=400)
-    p.add_argument("--files", type=int, default=200)
+    p.add_argument("--force", action="store_true", help="overwrite existing sheets, labels included")
     a = ap.parse_args(argv)
     cfg = config.load()
 
@@ -97,14 +100,13 @@ def main(argv=None):
     elif a.cmd == "mine":
         from . import mining
         def one(c):
-            cands, ev = mining.run(c)
-            return {"candidates": len(cands), "events": len(ev),
-                    "likely": int(ev["likely"].sum()) if len(ev) else 0}
+            ev, rest = mining.run(c, cfg)
+            return {"events": len(ev), "spec": int((ev["origin"] == "spec").sum()) if len(ev) else 0, "unmatched_mentions": rest}
         _each("mine", _sel(cfg, a.clients), one)
     elif a.cmd == "pre-event":
         from . import pre
         t = time.time()
-        df = pre.run(cfg, per_client=a.per_client)
+        df = pre.run(cfg, max_library=a.max_library, cgo=a.cgo)
         ok = int((df["status"] == "ok").sum()) if len(df) else 0
         _status("pre-event", "all", {"ok": True, "seconds": round(time.time() - t, 1), "snapshots": len(df), "succeeded": ok})
     elif a.cmd == "blocks":
@@ -118,17 +120,15 @@ def main(argv=None):
         model, pred, res = pq.run()
         print(json.dumps({k: v for k, v in model.items() if k != "beta_vector"}, indent=1, default=str))
         _status("pq", "all", {"ok": True, "n_events": model.get("n_events"), "predictions": len(pred), "resource_rows": len(res)})
+    elif a.cmd == "tests":
+        from . import tests_rq
+        print(json.dumps(tests_rq.run(), indent=1)[:4000])
     elif a.cmd == "sample":
         from . import validate
-        print(validate.sample(cfg, a.sites, a.files))
-    elif a.cmd == "baseline":
-        from . import validate
-        print(validate.baseline(cfg).to_string())
+        print("\n".join(validate.sample(cfg, force=a.force)))
     elif a.cmd == "evaluate":
         from . import validate
-        res = validate.evaluate()
-        (OUT / "validation" / "evaluation.json").write_text(json.dumps(res, indent=1))
-        print(json.dumps(res, indent=1))
+        print(json.dumps(validate.evaluate(cfg), indent=1))
     elif a.cmd == "report":
         from . import report
         print(report.write())

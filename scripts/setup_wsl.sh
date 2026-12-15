@@ -12,6 +12,8 @@ if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$GO_VER"; then
   grep -q /usr/local/go/bin ~/.bashrc || echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' >> ~/.bashrc
 fi
 export PATH=$PATH:/usr/local/go/bin:$HOME/.cargo/bin
+# mirrors under /mnt may belong to another user id
+git config --global --get-all safe.directory | grep -qx '\*' || git config --global --add safe.directory '*'
 command -v cargo >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
 export PATH=$PATH:$HOME/.cargo/bin
 python3 -m venv .venv

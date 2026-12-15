@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Full pipeline (RQ1-RQ4). Run from WSL:  bash scripts/run_all.sh
-# Optional:  STAGES="analyze mine" bash scripts/run_all.sh     (subset of: fetch subjects analyze mine bench blocks pre pq validate report)
+# Optional:  STAGES="analyze mine" bash scripts/run_all.sh     (subset of: fetch subjects analyze mine bench blocks pre pq tests sample report)
 #            CLIENTS="cometbft reth" bash scripts/run_all.sh   (subset of clients for analyze/mine)
+#            STAGES=labels bash scripts/run_all.sh          (after labelling: evaluate, pq, tests, report)
 #            GITHUB_TOKEN=...                                  (raises GitHub API limits for `subjects`)
 # Never stops on a failed step: every step is timed, its peak memory recorded, and its status written to out/.
 set -uo pipefail
@@ -15,7 +16,8 @@ if [ -z "${GITHUB_TOKEN:-}" ] && [ -f .env ]; then
   GITHUB_TOKEN=$(sed -n 's/^[[:space:]]*GITHUB_TOKEN=//p' .env | head -1 | tr -d '\r"'"'"' ')
   export GITHUB_TOKEN
 fi
-STAGES=${STAGES:-"fetch subjects analyze mine bench blocks pre pq validate report"}
+STAGES=${STAGES:-"fetch subjects analyze mine bench blocks pre pq tests sample report"}
+[ "$STAGES" = labels ] && STAGES="evaluate pq tests report"
 CLIENTS=${CLIENTS:-$(python3 -c "import yaml;print(' '.join(c['id'] for c in yaml.safe_load(open('config/clients.yaml'))['clients']))")}
 mkdir -p out/logs out/bench
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -41,6 +43,7 @@ has() { [[ " $STAGES " == *" $1 "* ]]; }
 
 echo "CAScan run $STAMP on $(hostname): $(nproc) threads, $(free -g | awk '/Mem/{print $2}') GB RAM"
 echo "GitHub token: $([ -n "${GITHUB_TOKEN:-}" ] && echo loaded || echo none)"
+command -v gcc >/dev/null || echo "WARNING: gcc missing, Go clients with cgo cryptography (prysm, fabric) will be incomplete"
 echo "stages: $STAGES"; echo "clients: $CLIENTS"
 
 has fetch    && step fetch python3 -m cascan fetch -j 3
@@ -58,11 +61,10 @@ if has bench; then
   fi
 fi
 has blocks   && step blocks python3 -m cascan blocks
-has pre      && step pre-event python3 -m cascan pre-event --per-client 6
+has pre      && step pre-event python3 -m cascan pre-event --cgo
+has evaluate && step evaluate python3 -m cascan evaluate
 has pq       && step pq python3 -m cascan pq
-if has validate; then
-  step sample python3 -m cascan sample
-  step baseline python3 -m cascan baseline
-fi
+has tests    && step tests python3 -m cascan tests
+has sample   && step sample python3 -m cascan sample
 has report   && step report python3 -m cascan report
 echo "Done. Send back: out/REPORT.md and $LOG"

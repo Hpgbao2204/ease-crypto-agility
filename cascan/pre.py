@@ -1,75 +1,65 @@
-"""Pre-event snapshots (RQ3): inventory and agility at the parent of each event's first commit.
+"""Pre-event snapshots (RQ3): inventory and agility of the source tree right before an event starts.
 
-The features of the event's algorithm family on that snapshot feed the effort model and the criterion check of the
-agility scale. Snapshots are extracted with `git archive` (no worktree metadata), analysed, and deleted afterwards.
+The snapshot is the first parent of the event's earliest commit, extracted with `git archive`, analysed like a pinned
+release, and deleted. Every specification event is analysed; library events too unless `max_library` caps them per
+client with a seeded random draw, never by recency.
 """
 from __future__ import annotations
 
 import shutil
 import traceback
 
-import numpy as np
 import pandas as pd
 
-from . import analyze, pq, repos
+from . import agility, analyze, pq, repos
 from .config import DATA, OUT, Config
 
-FAMILY_ALGS = {
-    "sig": {"ecdsa-secp256k1", "schnorr-bip340", "ecdsa-p256", "ed25519", "sr25519", "bls12-381", "bn254", "kzg", "rsa"},
-    "kem": {"ecies-secp256k1", "noise", "x25519", "ecdh-secp256k1", "chacha20poly1305", "aes"},
-    "hash": {"keccak256", "sha256", "sha512", "ripemd160", "blake2", "blake3", "poseidon"},
-    "kdf": {"scrypt", "pbkdf2", "hkdf", "csprng"},
-}
+
+def select(ev: pd.DataFrame, max_library: int | None, seed: int = 20270615) -> pd.DataFrame:
+    if max_library is None or ev.empty:
+        return ev
+    lib = ev[ev["origin"] == "library"].sample(frac=1.0, random_state=seed).groupby("client").head(max_library)
+    return pd.concat([ev[ev["origin"] == "spec"], lib]).sort_values("event_id")
 
 
-def snapshot(client_id: str, rev: str, dest):
-    if dest.exists():
-        shutil.rmtree(dest, ignore_errors=True)
-    repos.extract(DATA / "mirrors" / f"{client_id}.git", rev, dest)
-
-
-def features(sites: pd.DataFrame, family: str) -> dict:
-    s = sites[sites["alg"].isin(FAMILY_ALGS[family])]
-    if s.empty:
-        return {"n_sites": 0, "H": 0.0, "A": np.nan, "Lambda": 0}
-    p = s["module"].value_counts(normalize=True)
-    h = max(0.0, float(-(p * np.log(p)).sum() / np.log(max(2, p.size + 1))))
-    return {"n_sites": len(s), "H": h, "A": float(s["level"].mean() / 4),
-            "Lambda": int(s.loc[s["tau"].astype(str).str.lower() == "true", "fn"].nunique())}
-
-
-def run(cfg: Config, per_client: int = 6, keep_snapshots: bool = False, log=print):
-    ev = pq.events_table()
+def run(cfg: Config, max_library: int | None = None, cgo: bool = False, keep: bool = False, log=print) -> pd.DataFrame:
+    ev = select(pq.events_table(), max_library)
     if ev.empty:
         log("pre-event: no events")
         return pd.DataFrame()
-    ev = ev.sort_values("first").groupby("client").tail(per_client)
-    out_path = OUT / "pre_event" / "features.csv"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    done = set(pd.read_csv(out_path)["event_id"]) if out_path.exists() else set()
-    rows = []
-    for e in ev.itertuples(index=False):
-        if e.event_id in done:
+    path = OUT / "pre_event" / "features.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["key", "client", "first_commit", "status"])
+    done = {(r.client, r.first_commit, r.family, r.role if isinstance(r.role, str) else "") for r in old.itertuples()
+            if str(r.status) == "ok"} if len(old) else set()
+    rows = old[old["status"] == "ok"].to_dict("records") if len(old) else []
+    for i, e in enumerate(ev.itertuples(index=False), 1):
+        first = e.commits.split()[0]
+        if (e.client, first, e.family, e.role) in done:
             continue
         c = cfg.get(e.client)
-        first = e.commits.split()[0]
-        dest = DATA / "snapshots" / e.event_id
-        cid = f"{e.client}@{e.event_id}"
+        cid = f"{e.client}@{first[:12]}"
+        dest = DATA / "snapshots" / cid.replace("@", "-")
+        row = {"event_id": e.event_id, "client": e.client, "key": e.key, "family": e.family, "role": e.role, "first_commit": first}
         try:
-            snapshot(c.id, f"{first}^", dest)
-            st = analyze.analyze(c, cfg, root=dest, cid=cid)
-            sites = pd.read_csv(OUT / "agility" / f"{cid}.sites.csv", keep_default_na=False)
-            f = features(sites, pq.KEY_FAMILY.get(e.key, "sig")) if len(sites) else {"n_sites": 0, "H": 0, "A": np.nan, "Lambda": 0}
-            rows.append({"event_id": e.event_id, "client": e.client, "key": e.key, **f, "status": "ok",
-                         "cg_seconds": st.get("cg_seconds")})
-            log(f"pre-event {e.event_id}: {f['n_sites']} sites, A={f['A']}")
+            sites_csv = OUT / "agility" / f"{cid}.sites.csv"
+            if not sites_csv.exists():        # two events may start from the same commit
+                shutil.rmtree(dest, ignore_errors=True)
+                repos.extract(DATA / "mirrors" / f"{c.id}.git", f"{first}^", dest)
+                st = analyze.analyze(c, cfg, root=dest, cid=cid, cgo=cgo)
+                row.update(cg_seconds=st.get("cg_seconds"), ill_typed_pkgs=st.get("ill_typed_pkgs"), functions=st.get("V"))
+            sites = pd.read_csv(sites_csv, keep_default_na=False) if sites_csv.stat().st_size > 2 else pd.DataFrame()
+            row.update(agility.features(sites, e.family, e.role), status="ok")
+            log(f"pre-event {i}/{len(ev)} {e.event_id} {e.key}: {row['n_sites']} sites, A={row['A']:.2f}", flush=True)
         except Exception as ex:
-            rows.append({"event_id": e.event_id, "client": e.client, "key": e.key, "status": f"failed: {ex}"[:200]})
-            log(f"pre-event {e.event_id}: FAILED {ex}")
+            row["status"] = f"failed: {type(ex).__name__}: {ex}"[:200]
+            log(f"pre-event {i}/{len(ev)} {e.event_id}: FAILED {ex}", flush=True)
             traceback.print_exc()
         finally:
-            if not keep_snapshots:
+            if not keep:
                 shutil.rmtree(dest, ignore_errors=True)
-        pd.DataFrame(rows).to_csv(out_path, mode="a", header=not out_path.exists(), index=False)
-        rows = []
-    return pd.read_csv(out_path)
+                for f in (OUT / "cg").glob(f"{cid}.*.jsonl"):
+                    f.unlink()
+        rows.append(row)
+        pd.DataFrame(rows).to_csv(path, index=False)
+    return pd.read_csv(path) if path.exists() else pd.DataFrame(rows)

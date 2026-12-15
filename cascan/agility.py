@@ -231,3 +231,28 @@ def run(client, root: Path, lang: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.D
     sc.to_csv(d / f"{client}.scores.csv", index=False)
     sp.to_csv(d / f"{client}.spread.csv", index=False)
     return sites, sc, sp
+
+
+FAMILY_GROUP = {"sig": ("sig",), "kem": ("kem", "sym"), "hash": ("hash",), "kdf": ("kdf", "sym")}
+
+
+def features(sites: pd.DataFrame, family: str, role: str = "", qv_only: bool = False) -> dict:
+    """Structure of the code that a migration of `family` (in `role`, if given) has to change: the regressors of the
+    effort model. Falls back to all roles if the family has no site in the role yet (e.g. the first precompile)."""
+    nan = float("nan")
+    s = sites[sites["family"].isin(FAMILY_GROUP[family])] if len(sites) else sites
+    if qv_only and len(s):
+        s = s[s["qv"].astype(str).str.lower() == "true"]
+    scope = "family"
+    if role and len(s):
+        in_role = s[s["roles"].fillna("").str.split(",").map(lambda r: role in r)]
+        if len(in_role):
+            s, scope = in_role, "role"
+        elif qv_only:
+            s = in_role
+    if not len(s):
+        return {"n_sites": 0, "H": nan, "A": nan, "Lambda": 0, "hardwired": nan, "scope": "none"}
+    lv = s["level"].astype(int)
+    return {"n_sites": len(s), "H": entropy(s["module"], int(s["n_modules_client"].iloc[0])), "A": score(lv),
+            "Lambda": int(s.loc[s["tau"].astype(str).str.lower() == "true", "fn"].nunique()),
+            "hardwired": float((lv <= 1).mean()), "scope": scope}
