@@ -18,17 +18,17 @@ benchmark binary.
 The token raises the API limit used for the number of PRs in the subject table. Without it, that column may stay
 empty; nothing else depends on it.
 
-```bash
-export GITHUB_TOKEN=<a read-only personal access token you create yourself>
-```
+Create `Code/.env` with one line, `GITHUB_TOKEN=<token>`. Git ignores the file and `run_all.sh` loads it.
+A fine-grained token with "Public repositories (read-only)" access and no extra permissions is sufficient.
 
 ## 3. Full run (about 6 to 10 hours; can run overnight)
 
 ```bash
 cd "/mnt/d/Dev/EASE 2027 Rank A/crypto-agility/Code"
-nohup bash scripts/run_all.sh > out-run.log 2>&1 &
-tail -f out-run.log        # follow progress; Ctrl+C stops following, not the run
+bash scripts/run_all.sh
 ```
+
+Keep this terminal open: WSL may shut down when its last session closes, which would stop a background run.
 
 Every step is timed and its peak memory recorded. A failed step is logged and the run continues.
 To rerun only some stages or clients:

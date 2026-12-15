@@ -10,6 +10,11 @@ ROOT=$(pwd)
 export PATH="$PATH:/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin"
 export GOFLAGS="-mod=mod -buildvcs=false" GOWORK=off
 [ -d .venv ] && . .venv/bin/activate
+# GitHub token: first line of Code/.env as GITHUB_TOKEN=... (ignored by git; the value is never printed)
+if [ -z "${GITHUB_TOKEN:-}" ] && [ -f .env ]; then
+  GITHUB_TOKEN=$(sed -n 's/^[[:space:]]*GITHUB_TOKEN=//p' .env | head -1 | tr -d '\r"'"'"' ')
+  export GITHUB_TOKEN
+fi
 STAGES=${STAGES:-"fetch subjects analyze mine bench blocks pre pq validate report"}
 CLIENTS=${CLIENTS:-$(python3 -c "import yaml;print(' '.join(c['id'] for c in yaml.safe_load(open('config/clients.yaml'))['clients']))")}
 mkdir -p out/logs out/bench
@@ -35,6 +40,7 @@ step() {  # step <name> <command...>
 has() { [[ " $STAGES " == *" $1 "* ]]; }
 
 echo "CAScan run $STAMP on $(hostname): $(nproc) threads, $(free -g | awk '/Mem/{print $2}') GB RAM"
+echo "GitHub token: $([ -n "${GITHUB_TOKEN:-}" ] && echo loaded || echo none)"
 echo "stages: $STAGES"; echo "clients: $CLIENTS"
 
 has fetch    && step fetch python3 -m cascan fetch -j 3
