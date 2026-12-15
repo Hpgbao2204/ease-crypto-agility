@@ -46,6 +46,7 @@ TOKENS = {
     "kdf": re.compile(r"scrypt|pbkdf2|hkdf|argon2|keystore", re.I),
 }
 MASS_COMMIT = 300
+COSMETIC = re.compile(r"^\s*(//|/\*|\*|#(?!\[)|[{}()\[\];,]*\s*$)")
 RS, US = "@@REC@@", "@@F@@"
 
 
@@ -255,7 +256,7 @@ class Miner:
                     out.append(e)
         return out
 
-    def aftermath(self, e: dict, window_days: int = WINDOW, max_fixes: int = 80) -> dict:
+    def aftermath(self, e: dict, window_days: int = WINDOW, max_fixes: int = 400) -> dict:
         shas = set(e["commits"].split())
         files = sorted({f for s in shas for f in self.numstat(s)["churn"]})[:200]
         t1 = pd.Timestamp(e["last"])
@@ -269,17 +270,19 @@ class Miner:
         fixes = [r for r in later if FIX.search(r["subject"]) and not self.noise.search(r["subject"])]
         defects = set()
         for r in fixes[:max_fixes]:
-            cur, ranges = None, defaultdict(list)
+            cur, at, ranges = None, 0, defaultdict(list)
             for line in _git(self.mirror, "show", "-U0", "--format=", r["sha"], "--", *files).splitlines():
                 if line.startswith("--- "):
                     cur = line[6:] if line.startswith("--- a/") else None
                 elif line.startswith("@@") and cur:
-                    m = re.match(r"@@ -(\d+)(?:,(\d+))?", line)
-                    if m and (m.group(2) or "1") != "0":
-                        a, n = int(m.group(1)), int(m.group(2) or 1)
-                        ranges[cur] += ["-L", f"{a},{a + min(n, 60) - 1}"]
+                    m = re.match(r"@@ -(\d+)", line)
+                    at = int(m.group(1)) if m else 0
+                elif line.startswith("-") and cur and at:
+                    if not COSMETIC.match(line[1:]):       # blank lines, comments, and lone brackets carry no defect
+                        ranges[cur] += ["-L", f"{at},{at}"]
+                    at += 1
             for f, rs in ranges.items():
-                bl = _git(self.mirror, "blame", "-w", "-l", "-s", *rs[:60], f"{r['sha']}^", "--", f, timeout=600)
+                bl = _git(self.mirror, "blame", "-w", "-l", "-s", *rs[:400], f"{r['sha']}^", "--", f, timeout=600)
                 if any(line.lstrip("^")[:10] in short for line in bl.splitlines()):
                     defects.add(r["sha"])
                     break

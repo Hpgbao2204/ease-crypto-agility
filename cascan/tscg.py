@@ -454,6 +454,7 @@ def parse_file(args):
     fns, calls = [], []
     fields: dict = {}      # type -> {field: type}
     interfaces: set = set()
+    static_fns: set = set()
     pkg = ""
     for n in root.children:
         if n.type == "package_declaration":
@@ -461,6 +462,13 @@ def parse_file(args):
 
     def visit(n, conts, fid, scope, gens, off=0):
         t = n.type
+        if t == "macro_invocation" and fid is None and _t(n.child_by_field_name("macro")).endswith("lazy_static"):
+            tt = next((c for c in n.children if c.type == "token_tree"), None)
+            if tt is not None:      # same length, so that positions stay valid
+                body = re.sub(rb"\bstatic ref\b", b"static    ", tt.text[1:-1])
+                for c in _parser.parse(body).root_node.children:
+                    visit(c, conts, None, scope, gens, off + tt.start_point[0])
+            return
         if t == "macro_invocation" and fid is not None:
             # arguments of expression macros (assert!, vec!, format!, ensure!, ...) are re-parsed as call arguments
             tt = next((c for c in n.children if c.type == "token_tree"), None)
@@ -507,6 +515,15 @@ def parse_file(args):
                     fields.setdefault(_own_type(conts), {})[name] = ty
                 else:
                     scope[name] = ty
+        if fid is None and lang != "go" and (t in spec["call"] or t in spec["new"]):
+            # static initialisers and constants belong to a synthetic function of their type
+            fid = "src:" + rel + "::" + "::".join([c for c in conts if c] + ["<static>"])
+            scope = {}
+            if fid not in static_fns:
+                static_fns.add(fid)
+                fns.append({"fn": fid, "file": rel, "line": n.start_point[0] + 1, "end": n.end_point[0] + 1, "sig": "",
+                            "sig_paths": [], "exported": False, "name": "<static>", "gen": [],
+                            "pkg": rel.rsplit("/", 1)[0] if "/" in rel else "."})
         # the receiver scope must see the declaration before the calls that follow it: children are visited in order
         if fid is not None and (t in spec["call"] or t in spec["new"]):
             q, name = callee_text(n, lang)

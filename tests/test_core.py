@@ -89,6 +89,19 @@ def test_inventory_end_to_end(tmp_path, monkeypatch):
     assert not any(line == 6 for line, *_ in got)
 
 
+def test_static_initialisers_and_enum_patterns(tmp_path):
+    (tmp_path / "Z.java").write_text("import a.Hash;\nclass Z {\n  static byte[] h;\n  static {\n    h = Hash.sha256(h);\n  }\n}\n")
+    e, f = tmp_path / "e.jsonl", tmp_path / "f.jsonl"
+    tscg.build(tmp_path, "java", [tmp_path / "Z.java"], e, f)
+    assert any(x["line"] == 5 and "<static>" in x["caller"] for x in map(json.loads, e.read_text().splitlines()))
+    (tmp_path / "z.rs").write_text(
+        "use k::{SigA, SigB};\nenum S { A { s: SigA }, B(SigB) }\nimpl S {\n fn check(&self) { match self {\n"
+        "  Self::A { s } => s.verify(1),\n  Self::B(x) => x.verify(1),\n } } }\n")
+    tscg.build(tmp_path, "rust", [tmp_path / "z.rs"], e, f)
+    got = {(x["line"], x["callee"]) for x in map(json.loads, e.read_text().splitlines())}
+    assert any(n == 5 and "SigA" in v for n, v in got) and any(n == 6 and "SigB" in v for n, v in got), got
+
+
 def test_config_is_consistent():
     cfg = config.load()
     wire = agility.wire_table()

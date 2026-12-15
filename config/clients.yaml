@@ -3,7 +3,9 @@
 clients:
   - {id: go-ethereum,  ecosystem: Ethereum EL, lang: go,     repo: ethereum/go-ethereum,  tag: v1.17.11}
   - {id: nethermind,   ecosystem: Ethereum EL, lang: csharp, repo: NethermindEth/nethermind, tag: 2.3.0,
-     exclude: [tools]}
+     exclude: [tools, src/Nethermind/Nethermind.Stateless.AirbenderGuest, src/Nethermind/Nethermind.Stateless.Executor, src/Nethermind/Nethermind.Stateless.Guest,
+               src/Nethermind/Nethermind.Stateless.OpenVMGuest, src/Nethermind/Nethermind.Stateless.Sp1Guest,
+               src/Nethermind/Nethermind.Stateless.ZiskGuest, src/Nethermind/Nethermind.Zkvm.Abstractions]}   # zkVM guest programs
   - {id: besu,         ecosystem: Ethereum EL, lang: java,   repo: hyperledger/besu,      tag: 26.11.3}
   - {id: reth,         ecosystem: Ethereum EL, lang: rust,   repo: paradigmxyz/reth,      tag: v2.12.1}
   - {id: prysm,        ecosystem: Ethereum CL, lang: go,     repo: OffchainLabs/prysm,    tag: v7.4.0}
@@ -28,7 +30,7 @@ exclude_dir_parts: [test, tests, testing, testdata, testutil, testutils, testfix
                     fuzzers, simapp, simulation, simulator, simtest, sims, e2e, loadtest, example, examples, docs, vendor, third_party,
                     thirdparty, external, conformance, interop, smoke,
                     scripts, ci, stress, ethtest, workload, swarm, localnet, benchmarking, integration, workloads, emitter, forge]
-test_file_patterns: ['_test\.go$', '(^|_)(test|tests|mock|mocks|testing|testutils?)(_\w+)?\.(go|rs|cpp|h)$', '_(test|tests|mock|mocks|bench)\.(go|rs|cpp|h)$',
+test_file_patterns: ['\.zkevm\.cs$', '_test\.go$', '(^|_)(test|tests|mock|mocks|testing|testutils?)(_\w+)?\.(go|rs|cpp|h)$', '_(test|tests|mock|mocks|bench)\.(go|rs|cpp|h)$',
                      '_test_?(utils?|helpers?)\.(go|rs|cpp|h)$', 'Tests?\.(java|cs)$', '(Test|Mock)(Util|Utils|Fixture|Fixtures|Helper|Data|Case|Base)\w*\.(java|cs)$',
                      '^(Test|Mock)[A-Z]\w*\.(java|cs)$', 'Benchmarks?\.(java|cs)$',
                      # generated code

@@ -16,8 +16,8 @@ Khả năng một hệ thống đổi thuật toán mật mã mà không phải 
 **Cách làm.** Gồm 5 bước, đúng như Fig. 1:
 1. Chọn 14 client thuộc 8 hệ sinh thái (15 repo, 5 ngôn ngữ) và ghim mỗi client vào một bản phát hành.
 2. Phân tích tĩnh để tìm mọi chỗ gọi crypto (inventory) và gán mỗi chỗ vào một trong 6 vai trò: giao dịch, đồng thuận, P2P, hash và state, VM precompile, keystore.
-3. Chấm mức agility L0–L4 cho từng chỗ gọi dựa trên 5 thuộc tính của đường gọi: lộ kiểu dữ liệu, có dispatch, chọn thuật toán lúc chạy, có định danh thuật toán trên dây, có wrapper. Sau đó tổng hợp thành điểm A(c, r).
-4. Đào lịch sử git và PR tìm các lần đổi thuật toán đã thật sự xảy ra (Taproot/Schnorr, precompile BLS12-381, precompile P-256, các lần đổi thư viện BLS hay secp256k1…). Với mỗi lần đổi, đo công sức bỏ ra và số lỗi phát sinh sau đó.
+3. Chấm mức agility L0–L4 cho từng chỗ gọi dựa trên 5 thuộc tính tại chỗ gọi: lộ kiểu dữ liệu, có dispatch, chọn thuật toán lúc chạy, có định danh thuật toán trên dây, hàm được gọi thuộc về client. Sau đó tổng hợp thành điểm A(c, r).
+4. Đào lịch sử git tìm các lần đổi thuật toán đã thật sự xảy ra (Taproot/Schnorr, precompile BLS12-381, precompile P-256, các lần đổi thư viện BLS hay secp256k1…). Với mỗi lần đổi, đo công sức bỏ ra và số lỗi phát sinh sau đó.
 5. Dùng các lần đổi trong quá khứ để hiệu chỉnh một mô hình dự đoán công sức chuyển sang hậu lượng tử, rồi ước tính chi phí tài nguyên (kích thước giao dịch và block, thông lượng, thời gian verify).
 
 **Đóng góp.** Có ba đóng góp:
@@ -32,43 +32,28 @@ Khả năng một hệ thống đổi thuật toán mật mã mà không phải 
 
 ## 2. Thực nghiệm theo từng câu hỏi nghiên cứu
 
-Reviewer bài SE thực nghiệm chấm nặng nhất ở câu hỏi "làm sao biết con số này đúng". Vì vậy mỗi RQ đều mang theo phần kiểm chứng của chính nó.
+Định nghĩa đầy đủ nằm ở `docs/EXPERIMENT_PLAN.md`. Mỗi RQ mang theo phần kiểm chứng của chính nó.
 
 **RQ1 (Inventory). Mật mã được dùng ở đâu và như thế nào trong blockchain client?**
-- Đối tượng: 15 repo, 5 ngôn ngữ.
-- Cách đo:
-  - Front-end Go dùng call graph chính xác (VTA).
-  - Front-end Rust, Java, C#, C++ dùng tree-sitter, có phân giải import.
-  - Catalog API crypto, wrapper được phát hiện tự động.
-  - Vai trò được gán theo anchor gần nhất.
-- Đầu ra: số chỗ gọi theo thuật toán và vai trò, kích thước đồ thị, tỉ lệ chỗ gọi chưa gán vai trò.
-- Kiểm chứng:
-  - Hai người gán nhãn một mẫu phân tầng khoảng 400 chỗ gọi và khoảng 200 file ngẫu nhiên, để đo precision và recall theo từng ngôn ngữ, kèm Cohen κ.
-  - So với hai baseline grep: grep theo token và grep theo lời gọi.
+- Đơn vị đếm là một lời gọi thật sự thực hiện phép toán mật mã (ký, verify, băm, mã hóa…). Hàm lấy độ dài khóa, hàm parse hay hàm kiểm tra đều không tính.
+- Go dùng call graph có kiểu (VTA). Rust, Java, C#, C++ dùng tree-sitter có phân giải import, kiểu của receiver và quan hệ kế thừa.
+- Vai trò của một chỗ gọi là vai trò của anchor gần nhất trong call graph.
+- Kiểm chứng: hai người gán nhãn độc lập trên phiếu đã che kết quả của công cụ, lấy mẫu phân tầng theo ngôn ngữ. Từ đó có precision, recall, F1 của CAScan và của hai baseline grep trên cùng một khung mẫu, kèm κ.
 
 **RQ2 (Agility). Các client agile đến mức nào theo từng vai trò, và mẫu thiết kế nào cản trở việc thay thuật toán?**
-- Cách đo:
-  - 5 thuộc tính τ δ γ ι ω của từng chỗ gọi, xếp vào mức L0–L4.
-  - Điểm A(c, r) với λ ∈ {0; 0,25; 0,5; 0,75; 1}.
-  - Độ lan H̃(c, a) và số chỗ lộ kiểu Λ(c, a).
-- Kiểm chứng: hai người gán nhãn 5 thuộc tính trên cùng mẫu của RQ1, để đo độ chính xác của bộ phân loại.
-- Kiểm định thang đo: tương quan giữa mức agility trước mỗi lần đổi thuật toán với công sức thật của lần đổi đó. Phần này được trình bày chung với RQ3.
+- Năm thuộc tính τ δ γ ι ω đọc từ hàm gọi và hàm được gọi tại chỗ gọi đó, rồi xếp mức L0–L4.
+- A(c, r) = λ(1 − h) + (1 − λ)·(mức trung bình)/4, với h là tỉ lệ chỗ gọi ở L0 hoặc L1. Công thức cũ lấy mức thấp nhất, nên chỉ một chỗ gọi lệch đã kéo cả client về 0.
+- Kiểm chứng: hai người gán nhãn cả năm thuộc tính; ι được kiểm theo tài liệu đặc tả của từng client.
 
-**RQ3 (History). Các lần đổi thuật toán trong quá khứ tốn bao nhiêu công sức, để lại bao nhiêu lỗi, và agility trước sự kiện có giải thích được công sức không?**
-- Cách đo:
-  - Tìm ứng viên trong commit message và trong file manifest phụ thuộc.
-  - Gom ứng viên thành sự kiện.
-  - Đo công sức D, Δ, F, P và hậu quả B_W (SZZ), R.
-  - Chạy snapshot trước mỗi sự kiện.
-- Kiểm chứng: hai người xác nhận từng sự kiện (cột `label`) và báo κ. Kiểm tra tay SZZ trên một mẫu.
+**RQ3 (History). Các lần đổi thuật toán trong quá khứ tốn bao nhiêu công sức, và agility trước sự kiện có liên hệ với công sức đó không?**
+- Sự kiện đặc tả: commit nêu tên BIP, EIP hoặc tương đương. Sự kiện thư viện: commit làm thay đổi tập thư viện mật mã; chỉ nâng phiên bản thì không tính.
+- Δ và F chỉ đếm các file có patch nhắc đến thuật toán, thư viện hoặc đặc tả của sự kiện.
+- Tương quan Spearman giữa 1 − A trước sự kiện và công sức, có kiểm soát số chỗ gọi, bootstrap theo client. Đây là bằng chứng thang đo agility có ý nghĩa, nên là kết quả trung tâm của bài.
+- Kiểm chứng: hai người xác nhận từng sự kiện, kiểm các commit bị bỏ ra ngoài và các lỗi do SZZ truy vết.
 
 **RQ4 (PQ cost). Chuyển sang hậu lượng tử tốn bao nhiêu công sức và tài nguyên?**
-- Mô hình công sức: OLS với khoảng tin cậy bootstrap và sai số LOOCV, dự đoán Δ_PQ(c, r).
-- Mô hình tài nguyên:
-  - Kích thước khóa và chữ ký theo FIPS 204/205 và đặc tả Falcon.
-  - Mẫu block thật của Bitcoin, Ethereum, Cosmos, Solana và Aptos.
-  - Thời gian ký và verify đo bằng benchmark.
-  - Kết quả ra θ(Σ), cùng việc chữ ký có còn vừa một gói tin Solana hay không.
+- Mô hình công sức chỉ được dùng để dự đoán nếu nó tốt hơn trung vị khi bỏ lần lượt từng client. Nếu không, bài chỉ báo phân bố của các sự kiện đã xảy ra.
+- Mô hình tài nguyên chạy theo kịch bản của từng chain, dùng mẫu block thật của Bitcoin, Ethereum, Cosmos, Solana và thời gian verify đo bằng benchmark.
 
 ## 3. Môi trường chạy
 
@@ -83,11 +68,11 @@ Reviewer bài SE thực nghiệm chấm nặng nhất ở câu hỏi "làm sao b
 
 **Toolchain cần cài thêm trong WSL:** Go, Rust, JDK 21, .NET SDK, Python packages. Có script `scripts/setup_wsl.sh`.
 
-## 4. Lịch làm việc đề xuất
+## 4. Thứ tự công việc
 
-| Giai đoạn | Việc |
+| Bước | Việc |
 |---|---|
 | Chạy máy | `scripts/run_all.sh` chạy toàn bộ RQ1–RQ4 (xem `docs/RUN.md`). |
-| Gán nhãn | Hai người gán nhãn `out/validation/sample_sites.csv`, `sample_files.csv` và cột `label` trong `out/mining/*.events.csv`. |
-| Chạy lại | `STAGES="pre pq validate report"` để lấy kết quả theo nhãn, sau đó chạy `python -m cascan evaluate`. |
+| Gán nhãn | Hai người làm độc lập theo `docs/LABELING.md`, rồi thống nhất các dòng lệch trong file `.final.csv`. |
+| Chạy lại | `STAGES=labels bash scripts/run_all.sh`. |
 | Viết | Điền số vào bài, vẽ hình kết quả, viết Threats, đóng gói bộ tái lập. |
