@@ -81,6 +81,8 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
     n_ambiguous = 0
     for (u, f, line), c in guesses.items():
         c = {x for x in c if fam[x[1]] in ("sig", "kem") and x[2] in ("sign", "verify", "aggregate")}
+        concrete_only = {x for x in c if not x[1].endswith("-abstract")}
+        c = concrete_only or c       # an imported trait next to one concrete type does not make the call ambiguous
         if len({x[1] for x in c}) == 1:
             k, a, op, own = sorted(c)[0]
             direct.append((u, k, a, op, f, line, False, "", own))

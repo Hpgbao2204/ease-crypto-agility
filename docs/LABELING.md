@@ -13,7 +13,9 @@ Open `url`, read the function, and follow the callee if its name is not enough.
 
 `is_site` is `yes` if the line contains (part of) a **call expression that performs a cryptographic operation** in
 client code: key generation, signing, verification or public-key recovery, aggregation, pairing, commitment or proof
-computation, key agreement, encryption, decryption, hashing, or key derivation.
+computation, key agreement, encryption, decryption, hashing, or key derivation. The callee must be a function of an
+external library or of the client's own cryptographic module (a path that matches `provider_path` in
+`config/catalog.yaml`, for example `crypto/` or `bls/`).
 
 | Not a site | Example |
 |---|---|
@@ -22,6 +24,7 @@ computation, key agreement, encryption, decryption, hashing, or key derivation.
 | Streaming update of a hash object | `h.Write(x)`; the constructor is the site, or the finalizing call in C++ |
 | Randomness, checksums, hash maps | `rand.Read`, CRC, `HashMap::hash` |
 | Declaration, import, comment, string, test code | |
+| Call of a higher-level client function that itself contains the operation: the site is inside that function | `verifyHeader(h)`, `signBlock(b)` |
 
 If `is_site` is `no`, leave the other columns empty. Otherwise fill:
 
@@ -34,6 +37,8 @@ If `is_site` is `no`, leave the other columns empty. Otherwise fill:
   concrete algorithm, or a byte array with the fixed length of a classical key or signature (33, 48, 64, 65, 96).
 - `delta` (dispatch): the receiver's static type is an interface, trait, or generic parameter that does **not** name
   an algorithm, or a tagged union of schemes. `IEthereumEcdsa` is `no`, because it hides only the library.
+  Also `yes` for the arms of a scheme dispatcher: the enclosing function and its type name no algorithm, and the
+  function branches into two or more algorithms (for example `AnySignature::verify`).
 - `gamma` (runtime choice): the enclosing function or the called client function selects between two or more
   algorithms by a key type, scheme tag, registry, or configuration, or the call itself dispatches to several schemes.
 - `omega` (wrapper): the callee is defined in the client's repository and not in an external library.

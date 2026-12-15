@@ -7,6 +7,8 @@ functions that the call resolves to:
   delta  dispatch         the receiver's static type is algorithm neutral: an interface, trait, or generic parameter
                           whose name does not denote an algorithm, or a tagged union of schemes. An interface such as
                           IEthereumEcdsa hides the library but still fixes the algorithm, so it does not count.
+                          The arms of a scheme dispatcher count as well: a function whose name and owner denote no
+                          algorithm and that branches into two or more algorithms presents a neutral interface.
   gamma  runtime choice   the binding context branches over schemes (a switch or match on a key, signature, or scheme
                           type, or one with arms for two or more algorithms), or the call dispatches to two or more.
   iota   wire identifier  from the specification, per client and role (config/wire.yaml).
@@ -65,11 +67,12 @@ def wire_id(client: str, roles: str, family: str) -> bool:
     return any(t.get(r, {}).get("iota", False) for r in rs)
 
 
-def selects_scheme(body: str) -> bool:
-    """A branch over a scheme discriminant, or one whose arms name two or more algorithms of one family."""
+def selects_scheme(body: str) -> int:
+    """2 if a branch has arms for two or more algorithms of one family, 1 if it only tests a scheme discriminant."""
+    found = 0
     for m in BRANCH.finditer(body):
         if SCHEME_VAR.search(m.group(1).strip()) and not STATE_SCHEME.search(body):
-            return True
+            found = 1
         depth, end = 0, min(len(body), m.end() + 3000)
         i = body.find("{", m.start(), m.end() + 40)
         if i < 0:
@@ -84,8 +87,8 @@ def selects_scheme(body: str) -> bool:
                         ["".join(x) for x in re.findall(r"(?:case\s+([^:\n]+):)|([^\n{};]+?)\s*(?:=>|->)", body[i:j])])
         for rx in TOKEN_FAMILY.values():
             if len({t.lower() for t in re.findall(rx, arms, re.I)}) >= 2:
-                return True
-    return False
+                return 2
+    return found
 
 
 def _body(root: str, fninfo: dict) -> str:
@@ -118,7 +121,7 @@ def classify(client, root: Path, inv: pd.DataFrame, fns_path: Path, lang: str) -
                 fns[f["fn"]] = f
     cat = K.load()
     fam = {a: v["family"] for a, v in cat.algorithms.items()}
-    selects = lru_cache(maxsize=None)(lambda fn: selects_scheme(_body(str(root), fns[fn])) if fn in fns else False)
+    selects = lru_cache(maxsize=None)(lambda fn: selects_scheme(_body(str(root), fns[fn])) if fn in fns else 0)
     asym = {"sig", "kem"}
 
     def leaks(f: dict, family: str) -> bool:
@@ -153,8 +156,9 @@ def classify(client, root: Path, inv: pd.DataFrame, fns_path: Path, lang: str) -
         neutral = bool(iface) and not ALG_TOKEN.search(iface.rsplit("/", 1)[-1])
         algs = str(r.alg).split("|")
         tau = leaks(f, r.family)
-        delta = neutral or bool(r.abstract)
-        gamma = (delta and len(algs) >= 2) or selects(r.fn) or any(selects(a) for a in apis)
+        dispatcher = selects(r.fn) == 2 and not ALG_TOKEN.search("::".join(re.split(r"::|[/.]", str(r.fn))[-2:]))
+        delta = neutral or bool(r.abstract) or dispatcher
+        gamma = (delta and len(algs) >= 2) or selects(r.fn) > 0 or any(selects(a) for a in apis)
         iota = wire_id(client, r.roles, r.family)
         omega = bool(r.omega)
         rows.append({**r._asdict(), "tau": tau, "delta": delta, "gamma": gamma, "iota": iota,

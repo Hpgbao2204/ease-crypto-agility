@@ -317,6 +317,8 @@ def receiver_type(r, lang, scope: dict, owner: str) -> tuple[str, str]:
     if s in ("self", "this"):
         return ("type", owner) if owner else ("", "")
     if re.match(r"^\w+$", s):
+        if scope.get(s, "").startswith("@"):      # bound by an enum pattern: the type is a field of the variant
+            return "fieldof", scope[s][1:]
         return ("type", scope[s]) if s in scope else ("field", s)
     m = re.match(r"^(?:self|this)(?:\.|->)(\w+)$", s)
     if m:
@@ -397,6 +399,45 @@ def _own_type(conts: list) -> str:
     return re.sub(r"^<.* for ", "", c).rstrip(">").split("::")[-1]
 
 
+def _variant_fields(n, gens) -> dict:
+    """Types of the payload of each variant of a Rust enum: {'Enum#Variant': {field or index: type}}."""
+    enum, out = _t(n.child_by_field_name("name")), {}
+    body = n.child_by_field_name("body")
+    for v in body.named_children if body is not None else []:
+        if v.type != "enum_variant":
+            continue
+        fs = {}
+        for part in v.named_children:
+            if part.type == "field_declaration_list":
+                for f in part.named_children:
+                    if f.type == "field_declaration":
+                        fs[_t(f.child_by_field_name("name"))] = norm_type(_t(f.child_by_field_name("type")), gens)
+            elif part.type == "ordered_field_declaration_list":
+                types = [c for c in part.named_children if c.type not in ("attribute_item", "line_comment", "visibility_modifier")]
+                fs.update({str(i): norm_type(_t(c), gens) for i, c in enumerate(types)})
+        out[f"{enum}#{_t(v.child_by_field_name('name'))}"] = fs
+    return out
+
+
+def _pattern_bindings(n, owner: str) -> dict:
+    """Variables bound by `Enum::Variant { a, b: c }` or `Enum::Variant(a)`, as '@Enum#Variant|field'."""
+    path = re.sub(r"<.*?>", "", _t(n.child_by_field_name("type"))).split("::")
+    if len(path) < 2:
+        return {}
+    key = f"@{owner if path[-2] == 'Self' else path[-2]}#{path[-1]}|"
+    out = {}
+    if n.type == "struct_pattern":
+        for f in n.named_children:
+            if f.type == "field_pattern":
+                name = _t(f.child_by_field_name("name"))
+                var = _t(f.child_by_field_name("pattern")) or name
+                out[re.sub(r"^(ref |mut )+", "", var)] = key + re.sub(r"^(ref |mut )+", "", name)
+    else:
+        for i, c in enumerate(n.named_children[1:]):
+            out[re.sub(r"^(ref |mut )+", "", _t(c))] = key + str(i)
+    return {k: v for k, v in out.items() if re.fullmatch(r"\w+", k) and k != "_"}
+
+
 def parse_file(args):
     path, rel = args
     empty = ([], [], {}, {}, set(), "")
@@ -453,6 +494,10 @@ def parse_file(args):
                         "sig": sig, "sig_paths": sig_paths, "exported": pub, "name": name,
                         "gen": sorted({b for b in gens.values() if b}),
                         "pkg": rel.rsplit("/", 1)[0] if "/" in rel else "."})
+        if t == "enum_item":
+            fields.update(_variant_fields(n, gens))
+        elif t in ("struct_pattern", "tuple_struct_pattern") and fid is not None:
+            scope.update(_pattern_bindings(n, _own_type(conts)))
         if t in DECL[lang]:
             for name, ty in declared(n, lang):
                 ty = norm_type(ty, gens)
