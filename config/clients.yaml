@@ -2,7 +2,8 @@
 # Paths in `exclude` are client-relative directories that hold vendored code or tests.
 clients:
   - {id: go-ethereum,  ecosystem: Ethereum EL, lang: go,     repo: ethereum/go-ethereum,  tag: v1.17.11}
-  - {id: nethermind,   ecosystem: Ethereum EL, lang: csharp, repo: NethermindEth/nethermind, tag: 2.3.0}
+  - {id: nethermind,   ecosystem: Ethereum EL, lang: csharp, repo: NethermindEth/nethermind, tag: 2.3.0,
+     exclude: [tools]}
   - {id: besu,         ecosystem: Ethereum EL, lang: java,   repo: hyperledger/besu,      tag: 26.11.3}
   - {id: reth,         ecosystem: Ethereum EL, lang: rust,   repo: paradigmxyz/reth,      tag: v2.12.1}
   - {id: prysm,        ecosystem: Ethereum CL, lang: go,     repo: OffchainLabs/prysm,    tag: v7.4.0}
@@ -10,17 +11,25 @@ clients:
   - {id: teku,         ecosystem: Ethereum CL, lang: java,   repo: Consensys/teku,        tag: 26.11.1}
   - {id: bitcoin,      ecosystem: Bitcoin,     lang: cpp,    repo: bitcoin/bitcoin,       tag: v32.1,
      exclude: [src/secp256k1, src/leveldb, src/crc32c, src/minisketch, src/univalue, depends]}
-  - {id: agave,        ecosystem: Solana,      lang: rust,   repo: anza-xyz/agave,        tag: v4.5.0}
+  - {id: agave,        ecosystem: Solana,      lang: rust,   repo: anza-xyz/agave,        tag: v4.5.0,
+     exclude: [programs/sbf, local-cluster]}
   - {id: cosmos-sdk,   ecosystem: Cosmos,      lang: go,     repo: cosmos/cosmos-sdk,     tag: v0.55.2}
   - {id: cometbft,     ecosystem: Cosmos,      lang: go,     repo: cometbft/cometbft,     tag: v1.0.1}
   - {id: fabric,       ecosystem: Hyperledger, lang: go,     repo: hyperledger/fabric,    tag: v3.1.5}
   - {id: polkadot-sdk, ecosystem: Polkadot,    lang: rust,   repo: paritytech/polkadot-sdk, tag: polkadot-v1.26.0}
   - {id: aptos-core,   ecosystem: Move chains, lang: rust,   repo: aptos-labs/aptos-core, tag: aptos-node-v1.50.1}
-  - {id: sui,          ecosystem: Move chains, lang: rust,   repo: MystenLabs/sui,        tag: mainnet-v1.85.3}
+  - {id: sui,          ecosystem: Move chains, lang: rust,   repo: MystenLabs/sui,        tag: mainnet-v1.85.3,
+     exclude: [sui-execution/historical-versions]}   # frozen copies of earlier VM versions
 
-# Directory names and file patterns treated as tests, fixtures, or vendored code in every client.
-exclude_dirs: [test, tests, testdata, testing, test-utils, test_utils, fixtures, vendor, third_party,
-               third-party, external, bench, benches, benchmarks, examples, docs, fuzz, mocks, mock]
-test_file_patterns: ['_test\.go$', 'Tests?\.java$', 'Tests?\.cs$', '_tests?\.rs$', '_tests?\.cpp$',
+# Tests, fixtures, benchmarks, examples, and generated or vendored code are excluded in every client.
+# A directory is excluded when one of its name parts (split at . _ -) is in the list, e.g. Nethermind.Core.Test.
+exclude_dir_parts: [test, tests, testing, testdata, testutil, testutils, testfixtures, testsuite, testsuites, testfuzz, fixtures,
+                    fixture, testcases, mock, mocks, bench, benches, benchmark, benchmarks, jmh, fuzz, fuzzing, fuzzer,
+                    fuzzers, simapp, simulation, simulator, simtest, sims, e2e, loadtest, example, examples, docs, vendor, third_party,
+                    thirdparty, external, conformance, interop, smoke,
+                    scripts, ci, stress, ethtest, workload, swarm, localnet, benchmarking, integration, workloads, emitter, forge]
+test_file_patterns: ['_test\.go$', '(^|_)(test|tests|mock|mocks|testing|testutils?)(_\w+)?\.(go|rs|cpp|h)$', '_(test|tests|mock|mocks|bench)\.(go|rs|cpp|h)$',
+                     '_test_?(utils?|helpers?)\.(go|rs|cpp|h)$', 'Tests?\.(java|cs)$', '(Test|Mock)(Util|Utils|Fixture|Fixtures|Helper|Data|Case|Base)\w*\.(java|cs)$',
+                     '^(Test|Mock)[A-Z]\w*\.(java|cs)$', 'Benchmarks?\.(java|cs)$',
                      # generated code
-                     '\.pb(\.gw)?\.go$', '\.pulsar\.go$', '_gen\.go$', '^gen_.*\.go$', '\.g\.cs$', '\.Designer\.cs$']
+                     '^bench\w*\.rs$', '\.pb(\.gw)?\.go$', '\.pulsar\.go$', '_gen\.go$', '^gen_.*\.go$', '\.g\.cs$', '\.Designer\.cs$']

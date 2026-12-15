@@ -20,6 +20,8 @@ algorithms:
   keccak256:       {family: hash, qv: false}
   sha256:          {family: hash, qv: false}
   sha512:          {family: hash, qv: false}
+  sha3-256:        {family: hash, qv: false}
+  hash-abstract:   {family: hash, qv: false}
   ripemd160:       {family: hash, qv: false}
   blake2:          {family: hash, qv: false}
   blake3:          {family: hash, qv: false}
@@ -34,9 +36,22 @@ algorithms:
   fn-dsa:          {family: sig, qv: false}
   ml-kem:          {family: kem, qv: false}
   ecdh-secp256k1:  {family: kem, qv: true}
+  # calls through a client-wide abstraction that does not name an algorithm; without this entry the most agile code
+  # would be invisible to the inventory
+  sig-abstract:    {family: sig, qv: true}
+  kdf-eip2335:     {family: kdf, qv: false}
   poseidon:        {family: hash, qv: false}
 
 go:
+  # algorithm-neutral abstractions
+  - {p: 'github\.com/cometbft/cometbft(/v\d+)?/crypto\.(PubKey|PrivKey|BatchVerifier)\.', a: sig-abstract}
+  - {p: 'github\.com/cosmos/cosmos-sdk/crypto/types\.', a: sig-abstract}
+  - {p: 'github\.com/cosmos/cosmos-sdk/crypto/keyring\.', a: sig-abstract}
+  - {p: 'github\.com/hyperledger/fabric(-lib-go)?/bccsp[./].*\.(Sign|Verify|KeyGen)$', a: sig-abstract}
+  - {p: 'github\.com/hyperledger/fabric(-lib-go)?/bccsp[./].*\.(Hash|GetHash)$', a: hash-abstract}
+  - {p: 'github\.com/hyperledger/fabric/(msp|protoutil|internal/pkg/identity)\.(Identity|SigningIdentity|identity|signingidentity|Signer|SignerSerializer)\.(Sign|Verify)$', a: sig-abstract}
+  - {p: 'crypto\.Signer\.', a: sig-abstract}
+  - {p: 'crypto/x509\.\(?\*?Certificate\)?\.(CheckSignature\w*|Verify)$', a: sig-abstract}
   # secp256k1 (go-ethereum, Prysm execution bits, cosmos, cometbft)
   - {p: 'github\.com/ethereum/go-ethereum/crypto\.(Sign|SigToPub|Ecrecover|VerifySignature|S256|ToECDSA|FromECDSA|GenerateKey|DecompressPubkey|CompressPubkey|PubkeyToAddress)$', a: ecdsa-secp256k1}
   - {p: 'github\.com/ethereum/go-ethereum/crypto/secp256k1\.', a: ecdsa-secp256k1}
@@ -104,24 +119,29 @@ go:
 # Non-Go languages: names are 'ext:'-stripped import paths (Rust 'a::b::C::f', Java 'a.b.C.f', C# 'Ns.C.f',
 # C++ 'ns::f' or '<include>.method'). '(?:.*[.:/])?' lets a bare class name match without an import.
 rust:
-  - {p: '(?:.*::)?schnorr(?:kel)?::.*(?:sign|verify)', a: schnorr-bip340}
+  # algorithm-neutral abstractions
+  - {p: 'sui_types::(crypto|signature|base_types)::(Signature|GenericSignature|SuiKeyPair|AuthoritySignature|AuthoritySignInfo\w*|AuthoritySignInfoTrait|SuiAuthoritySignature|AuthorityStrongQuorumSignInfo|PublicKey|SuiSignature|EncodeDecodeBase64|KeypairTraits|Signer|get_key_pair\w*|get_authority_key_pair)|sui_types::crypto::|shared_crypto::intent|fastcrypto::traits::|consensus_config::(Protocol|Authority|Network)\w*Key', a: sig-abstract}
+  - {p: 'aptos_crypto::(traits|signing_message|PrivateKey|SigningKey|VerifyingKey|Signature|ValidCryptoMaterial|Uniform)|aptos_types::(transaction::authenticator|validator_signer|validator_verifier)::|aptos_types::(ValidatorSigner|ValidatorVerifier)', a: sig-abstract}
+  - {p: 'sp_core::(Pair|crypto::Pair)|sp_runtime::(traits::(Verify|IdentifyAccount)|MultiSignature|MultiSigner)|sp_keystore::|sp_application_crypto::|app_crypto::', a: sig-abstract}
+  - {p: '(?:.*::)?schnorr::.*(?:sign|verify)', a: schnorr-bip340}
   - {p: 'schnorrkel::', a: sr25519}
   - {p: 'sp_core::sr25519|sp_io::crypto::sr25519', a: sr25519}
   - {p: 'secp256k1::schnorr|secp256k1::(Keypair|XOnlyPublicKey)|k256::schnorr', a: schnorr-bip340}
   - {p: 'k256::|secp256k1::|libsecp256k1::|sp_core::ecdsa|sp_io::crypto::secp256k1|alloy_primitives::(Signature|PrimitiveSignature)|alloy_signer|alloy_consensus::.*(recover|sign)|reth_primitives_traits::crypto|fastcrypto::secp256k1|aptos_crypto::secp256k1|solana_secp256k1', a: ecdsa-secp256k1}
   - {p: 'p256::|fastcrypto::secp256r1|aptos_crypto::secp256r1|solana_secp256r1|ring::signature::ECDSA_P256', a: ecdsa-p256}
   - {p: 'ed25519_dalek::|ed25519_consensus::|ed25519::|sp_core::ed25519|sp_io::crypto::ed25519|fastcrypto::ed25519|aptos_crypto::(multi_)?ed25519|solana_ed25519|solana_signature::|solana_keypair::|solana_signer::|solana_sdk::signature|ring::signature::ED25519', a: ed25519}
-  - {p: 'blst::|bls12_381::|ark_bls12_381::|bls::|fastcrypto::bls12381|aptos_crypto::bls12381|sp_core::bls|solana_bls', a: bls12-381}
+  - {p: 'blst::|bls12_381::|ark_bls12_381::|bls::|fastcrypto::bls12381|aptos_crypto::bls12381|sp_core::bls|solana_bls|fastcrypto_tbls|aptos_crypto::blstrs', a: bls12-381}
   - {p: 'ark_bn254::|substrate_bn::|bn::|solana_bn254|alt_bn128', a: bn254}
   - {p: 'c_kzg::|rust_eth_kzg::|kzg::|alloy_eips::eip4844::.*(verify|kzg)|solana_kzg', a: kzg}
-  - {p: 'x25519_dalek::|curve25519_dalek::.*x25519', a: x25519}
-  - {p: 'libp2p::noise|libp2p_noise::|snow::|litep2p::crypto::noise', a: noise}
+  - {p: 'aptos_crypto::x25519|x25519_dalek::|curve25519_dalek::.*x25519', a: x25519}
+  - {p: 'aptos_crypto::noise|libp2p::noise|libp2p_noise::|snow::|litep2p::crypto::noise', a: noise}
   - {p: 'reth_ecies::|ecies::|discv5::.*ecdh', a: ecies-secp256k1}
-  - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256)|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|sp_core::hashing::keccak|sp_io::hashing::keccak', a: keccak256}
-  - {p: 'sha2::(Sha256|Digest)|ethereum_hashing::|ring::digest::SHA256|fastcrypto::hash::Sha256|solana_sha256_hasher|solana_hash::|sp_core::hashing::sha2|sp_io::hashing::sha2|aptos_crypto::hash', a: sha256}
+  - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256)|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::keccak|const_crypto::sha3::Keccak256', a: keccak256}
+  - {p: 'sha2::(Sha256|Digest)|ethereum_hashing::|ring::digest::SHA256|fastcrypto::hash::Sha256|solana_sha256_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::sha2|const_crypto::sha2', a: sha256}
   - {p: 'sha2::Sha512', a: sha512}
+  - {p: 'sha3::Sha3_256|aptos_crypto::(hash::)?(HashValue::sha3|DefaultHasher|CryptoHasher)|const_crypto::sha3::Sha3_256', a: sha3-256}
   - {p: 'ripemd::', a: ripemd160}
-  - {p: 'blake2(b_simd|s_simd)?::|sp_core::hashing::(blake2|twox)|sp_io::hashing::blake2|fastcrypto::hash::Blake2b256', a: blake2}
+  - {p: 'blake2(b_simd|s_simd)?::|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::blake2|fastcrypto::hash::Blake2b256', a: blake2}
   - {p: 'blake3::|solana_blake3_hasher', a: blake3}
   - {p: 'light_poseidon::|solana_poseidon|poseidon', a: poseidon}
   - {p: 'scrypt::', a: scrypt}
@@ -136,11 +156,12 @@ rust:
   - {p: 'ml_kem::|pqcrypto_kyber|fips203', a: ml-kem}
 
 java:
-  - {p: '(?:.*\.)?(SECP256K1|SECP256K1Signature|SignatureAlgorithm|SignatureAlgorithmFactory|AbstractSECP256)\.', a: ecdsa-secp256k1}
+  - {p: 'tech\.pegasys\.teku\.bls\.keystore\..*(generateDecryptionKey|encrypt|decrypt)$', a: kdf-eip2335}
+  - {p: '(?:.*\.)?(SECP256K1|SECP256K1Signature|SignatureAlgorithm|SignatureAlgorithmFactory|AbstractSECP256|NodeKey|SecurityModule)\.', a: ecdsa-secp256k1}
   - {p: '(?:.*\.)?SECP256R1\.', a: ecdsa-p256}
   - {p: 'org\.hyperledger\.besu\.nativelib\.secp256k1|org\.web3j\.crypto\.(Sign|ECKeyPair)|org\.apache\.tuweni\.crypto\.SECP256K1', a: ecdsa-secp256k1}
   - {p: 'org\.hyperledger\.besu\.nativelib\.secp256r1', a: ecdsa-p256}
-  - {p: '(?:.*\.)?(BLS|BLSSignature|BLSPublicKey|BLSSecretKey|BLSKeyPair|BlstLoader|BlsArithmetic)\.|supranational\.blst|tech\.pegasys\.teku\.bls|org\.hyperledger\.besu\.nativelib\.gnark.*Bls|LibGnarkEIP2537', a: bls12-381}
+  - {p: '(?:.*\.)?(\w*BLSSignatureVerifier|BatchSignatureVerifier\w*|BLS|BLSSignature|BLSPublicKey|BLSSecretKey|BLSKeyPair|BlstLoader|BlsArithmetic)\.|supranational\.blst|tech\.pegasys\.teku\.bls|org\.hyperledger\.besu\.nativelib\.gnark.*Bls|LibGnarkEIP2537', a: bls12-381}
   - {p: '(?:.*\.)?(AltBN128|LibGnarkEIP196|AltBn128)', a: bn254}
   - {p: '(?:.*\.)?(KZG|CKZG4844|KzgPointEval|LibCKZG)', a: kzg}
   - {p: 'io\.libp2p\.security\.noise|(?:.*\.)?NoiseXXSecureChannel', a: noise}
@@ -153,10 +174,9 @@ java:
   - {p: 'org\.bouncycastle\.crypto\.generators\.PKCS5S2ParametersGenerator|(?:.*\.)?Pbkdf2', a: pbkdf2}
   - {p: 'org\.bouncycastle\.crypto\.(engines\.AESEngine|modes\.SICBlockCipher)|javax\.crypto\.Cipher', a: aes}
   - {p: 'java\.security\.SecureRandom|(?:.*\.)?SecureRandomProvider', a: csprng}
-  - {p: 'java\.security\.MessageDigest', a: sha256}
 
 csharp:
-  - {p: '(?:.*\.)?(EthereumEcdsa|Ecdsa|SecP256k1|SpanSecP256k1|PrivateKeyGenerator)\.', a: ecdsa-secp256k1}
+  - {p: '(?:.*\.)?(I?EthereumEcdsa|I?Ecdsa|SecP256k1|SpanSecP256k1|I?PrivateKeyGenerator|WalletSigner|Signer)\.', a: ecdsa-secp256k1}
   - {p: '(?:.*\.)?(Secp256r1|Secp256r1Precompile)\.', a: ecdsa-p256}
   - {p: '(?:.*\.)?(Bls|BlsSigner|G1|G2|Pairings)\.|Nethermind\.Crypto\.Bls', a: bls12-381}
   - {p: '(?:.*\.)?(BN254|Bn254|BN254AddPrecompile|BN254MulPrecompile|BN254PairingPrecompile)\.', a: bn254}
@@ -172,6 +192,7 @@ csharp:
   - {p: '(?:.*\.)?(RandomNumberGenerator|CryptoRandom|ICryptoRandom)\.', a: csprng}
 
 cpp:
+  - {p: '(?:.*[.:/])?GenerateRandomKey', a: ecdsa-secp256k1}
   - {p: '(?:.*[.:/])?(secp256k1_schnorrsig_|secp256k1_xonly_|secp256k1_keypair_)', a: schnorr-bip340}
   - {p: '(?:.*[.:/])?(XOnlyPubKey::|CKey::SignSchnorr|KeyPair::)', a: schnorr-bip340}
   - {p: '(?:key|pubkey)\.h\.(SignSchnorr|VerifySchnorr|CreateTapTweak|CheckTapTweak|ComputeTapTweakHash)', a: schnorr-bip340}
@@ -189,11 +210,11 @@ cpp:
   - {p: '(?:.*[.:/])?(AES256Encrypt|AES256Decrypt|AES256CBCEncrypt|AES256CBCDecrypt)', a: aes}
   - {p: '(?:.*[.:/])?(GetStrongRandBytes|GetRandBytes|FastRandomContext|RandAddEvent|GetRandHash)', a: csprng}
   - {p: '(?:.*[.:/])?(MuHash3072)', a: sha256}
-  - {p: '(?:.*[.:/])?(CSipHasher|SipHashUint256)', a: blake2}
 
-# Modules whose functions are treated as client-side crypto wrappers (all languages): a function in such a path that
-# calls a catalog API becomes a wrapper, and calls into it from outside the path become crypto sites (omega = 1).
-wrapper_path: '(^|[/_.:-])(crypto|cryptography|signature|signatures|signing|signer|secp256k1|secp256r1|ecdsa|ed25519|sr25519|bls|bls12381|bls12_381|kzg|keccak|hash|hashing|hasher|ecies|noise|keystore|keys?|keypair|precompiles?|sigverify|key_derivation)([/_.:-]|$)'
+# Provider modules: client code that implements or wraps cryptography. Calls into them from other modules are sites
+# with omega = 1. Modules that merely use cryptography for a protocol task (signing services, keystores, precompile
+# dispatch) are users, not providers.
+provider_path: '(^|[/_.-])(crypto|cryptography|secp256k1|secp256r1|ecdsa|ed25519|sr25519|bls|bls12381|bls12_381|bn254|kzg|keccak|hash|hashing|ethereum_hashing|hasher|ecies|noise|sigverify|signature|signatures|aptos-crypto|aptos-crypto-derive)([/_.-]|$)|^src/(key|pubkey|hash|musig|bip324)\.(h|cpp)$|^src/script/sigcache'
 
 # Role anchors Omega_r: entry points whose reachable crypto sites belong to role r.
 # Patterns match fully qualified function names inside the client itself.
@@ -206,28 +227,28 @@ anchors:
     cons: ['go-ethereum/(consensus|beacon|eth/catalyst)']
     key:  ['go-ethereum/(accounts/keystore|accounts/scwallet|accounts/usbwallet|cmd/clef|signer)']
   prysm:
-    cons: ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/core/(signing|blocks|altair|helpers)\.', 'github\.com/OffchainLabs/prysm/v\d+/validator/client\.']
-    p2p:  ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/p2p\.']
-    hash: ['github\.com/OffchainLabs/prysm/v\d+/encoding/ssz\.', 'github\.com/OffchainLabs/prysm/v\d+/container/trie\.']
-    key:  ['github\.com/OffchainLabs/prysm/v\d+/validator/keymanager\.', 'github\.com/OffchainLabs/prysm/v\d+/validator/accounts\.']
-    tx:   ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/execution\.']
+    cons: ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/(core|blockchain|verification|sync|operations|rpc|slasher|builder|light-client|das)[./]', 'github\.com/OffchainLabs/prysm/v\d+/validator/client[./]']
+    p2p:  ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/p2p[./]']
+    hash: ['github\.com/OffchainLabs/prysm/v\d+/(encoding/ssz|beacon-chain/state|beacon-chain/db|consensus-types)[./]', 'github\.com/OffchainLabs/prysm/v\d+/container/trie[./]']
+    key:  ['github\.com/OffchainLabs/prysm/v\d+/validator/keymanager[./]', 'github\.com/OffchainLabs/prysm/v\d+/validator/accounts[./]']
+    tx:   ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/execution[./]']
   cometbft:
-    cons: ['github\.com/cometbft/cometbft/(consensus|types|privval)\.']
-    p2p:  ['github\.com/cometbft/cometbft/p2p\.']
-    hash: ['github\.com/cometbft/cometbft/crypto/merkle\.', 'github\.com/cometbft/cometbft/types\.\(\*?(Block|Header|Data)\)\.Hash']
-    tx:   ['github\.com/cometbft/cometbft/mempool\.']
+    cons: ['github\.com/cometbft/cometbft/(internal/)?(consensus|evidence|blocksync|state|light|types|privval)[./]']
+    p2p:  ['github\.com/cometbft/cometbft/(internal/)?(p2p|statesync)[./]']
+    hash: ['github\.com/cometbft/cometbft/crypto/merkle\.', 'github\.com/cometbft/cometbft/types\.(Block|Header|Data|Commit|ValidatorSet)\)\.Hash']
+    tx:   ['github\.com/cometbft/cometbft/(internal/)?mempool[./]']
     key:  ['github\.com/cometbft/cometbft/privval\.(LoadFilePV|GenFilePV|NewFilePV)']
   cosmos-sdk:
-    tx:   ['github\.com/cosmos/cosmos-sdk/x/auth/(ante|signing|tx)\.', 'github\.com/cosmos/cosmos-sdk/client/tx\.']
-    hash: ['github\.com/cosmos/cosmos-sdk/store\.', 'cosmossdk\.io/store\.']
-    key:  ['github\.com/cosmos/cosmos-sdk/crypto/keyring\.', 'github\.com/cosmos/cosmos-sdk/crypto/hd\.']
-    cons: ['github\.com/cosmos/cosmos-sdk/x/(staking|slashing|evidence)\.']
+    tx:   ['github\.com/cosmos/cosmos-sdk/x/auth/(ante|signing|tx)[./]', 'github\.com/cosmos/cosmos-sdk/client/tx[./]']
+    hash: ['github\.com/cosmos/cosmos-sdk/store[./]', 'cosmossdk\.io/store[./]']
+    key:  ['github\.com/cosmos/cosmos-sdk/crypto/keyring[./]', 'github\.com/cosmos/cosmos-sdk/crypto/hd[./]']
+    cons: ['github\.com/cosmos/cosmos-sdk/x/(staking|slashing|evidence)[./]']
   fabric:
-    tx:   ['github\.com/hyperledger/fabric/core/(endorser|common/validation)\.', 'github\.com/hyperledger/fabric/core/committer\.']
-    cons: ['github\.com/hyperledger/fabric/orderer/consensus\.', 'github\.com/hyperledger/fabric/orderer/common/cluster\.']
-    p2p:  ['github\.com/hyperledger/fabric/gossip\.', 'github\.com/hyperledger/fabric/internal/pkg/comm\.']
-    hash: ['github\.com/hyperledger/fabric/common/ledger\.', 'github\.com/hyperledger/fabric/core/ledger\.']
-    key:  ['github\.com/hyperledger/fabric/bccsp\.', 'github\.com/hyperledger/fabric/msp\.']
+    tx:   ['github\.com/hyperledger/fabric/core/(endorser|common/validation)[./]', 'github\.com/hyperledger/fabric/core/committer[./]']
+    cons: ['github\.com/hyperledger/fabric/orderer/consensus[./]', 'github\.com/hyperledger/fabric/orderer/common/cluster[./]']
+    p2p:  ['github\.com/hyperledger/fabric/gossip[./]', 'github\.com/hyperledger/fabric/internal/pkg/comm[./]']
+    hash: ['github\.com/hyperledger/fabric/common/ledger[./]', 'github\.com/hyperledger/fabric/core/ledger[./]']
+    key:  ['github\.com/hyperledger/fabric/bccsp[./]', 'github\.com/hyperledger/fabric/msp[./]']
 
   # non-Go clients: anchors are regexes over 'src:<file path>::<container>::<function>'
   reth:
@@ -265,7 +286,7 @@ anchors:
     tx:   ['src:ethereum/executionlayer/', 'src:ethereum/pow/']
   bitcoin:
     tx:   ['src:src/script/(interpreter|sigcache|sign)', 'src:src/(validation|txmempool|policy/)', 'src:src/psbt']
-    p2p:  ['src:src/(net|net_processing|bip324|i2p|torcontrol)\.', 'src:src/net']
+    p2p:  ['src:src/(net|net_processing|i2p|torcontrol)\.', 'src:src/net']
     hash: ['src:src/(primitives/|consensus/merkle|chain|txdb|coins|kernel/|index/)']
     cons: ['src:src/pow\.', 'src:src/(headerssync|signet)\.']
     key:  ['src:src/wallet/', 'src:src/(key_io|random|randomenv)\.']

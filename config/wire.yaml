@@ -1,0 +1,72 @@
+# Wire identifier iota per client and role: does the artifact of the role (signature, public key, handshake message,
+# encrypted key file) carry an algorithm identifier, and is its acceptance gated by a fork height or a protocol version,
+# or negotiated between peers? Values are read from the specification, not from the code.
+# status: proposed = entered by one author; confirmed = both raters agree (set by hand after labelling, see docs/LABELING.md).
+# Digest sites (family hash) have iota = false except in role vm, where a fork-gated address or opcode names the algorithm.
+status: proposed
+wire:
+  go-ethereum: &evm_el
+    tx:   {iota: false, why: "EIP-2718 type byte names the transaction format; secp256k1 recovery is implied", source: "EIP-2718"}
+    cons: {iota: false, why: "execution payloads carry no scheme identifier", source: "Engine API"}
+    p2p:  {iota: false, why: "RLPx fixes ECIES over secp256k1; the version field selects no algorithm", source: "devp2p RLPx"}
+    key:  {iota: true,  why: "the JSON keystore names cipher and kdf", source: "Web3 Secret Storage v3"}
+    vm:   {iota: true,  why: "each precompile address names one algorithm and is enabled by a fork", source: "EIP-2537, EIP-7951"}
+  nethermind: *evm_el
+  besu: *evm_el
+  reth: *evm_el
+  prysm: &evm_cl
+    tx:   {iota: false, why: "no scheme identifier on the engine interface", source: "Engine API"}
+    cons: {iota: false, why: "BLSPubkey and BLSSignature are fixed-length byte vectors without a scheme identifier", source: "Ethereum consensus specs, phase0"}
+    p2p:  {iota: true,  why: "libp2p negotiates the secure channel by protocol id; peer keys carry a KeyType", source: "libp2p noise and peer-id specs"}
+    key:  {iota: true,  why: "the keystore names kdf, checksum, and cipher functions", source: "EIP-2335"}
+    vm:   {iota: false, why: "role absent", source: "-"}
+  lighthouse: *evm_cl
+  teku: *evm_cl
+  bitcoin:
+    tx:   {iota: true,  why: "the witness version selects the signature rules and is activated by deployment height", source: "BIP-141, BIP-341"}
+    cons: {iota: false, why: "the block header fixes double SHA-256", source: "Bitcoin block format"}
+    p2p:  {iota: false, why: "v2 transport is signalled by a service bit but fixes its cipher suite", source: "BIP-324"}
+    key:  {iota: true,  why: "descriptors name the output type, hence the signature scheme", source: "BIP-380, BIP-386"}
+    vm:   {iota: false, why: "role absent", source: "-"}
+  agave:
+    tx:   {iota: false, why: "signatures are 64-byte Ed25519 values without identifier", source: "Solana transaction format"}
+    cons: {iota: false, why: "vote signatures follow the transaction format", source: "Solana transaction format"}
+    p2p:  {iota: true,  why: "QUIC negotiates its cipher suite through TLS 1.3", source: "RFC 9001"}
+    key:  {iota: false, why: "the JSON key file is a bare byte array", source: "Solana CLI key file"}
+    vm:   {iota: true,  why: "precompile program ids name the algorithm and are feature gated", source: "SIMD-0075"}
+  cosmos-sdk:
+    tx:   {iota: true,  why: "public keys are protobuf Any values with a type URL", source: "Cosmos SDK ADR-020"}
+    cons: {iota: true,  why: "consensus keys are typed and restricted by consensus parameters", source: "CometBFT spec, ValidatorParams"}
+    p2p:  {iota: false, why: "role absent", source: "-"}
+    key:  {iota: true,  why: "armored keys carry the algorithm name", source: "Cosmos SDK keyring"}
+    vm:   {iota: false, why: "role absent", source: "-"}
+  cometbft:
+    tx:   {iota: false, why: "transactions are opaque to the engine", source: "ABCI"}
+    cons: {iota: true,  why: "PublicKey is a tagged union; ValidatorParams.PubKeyTypes gates the types", source: "CometBFT spec, ValidatorParams"}
+    p2p:  {iota: true,  why: "the authentication message carries a tagged public key", source: "CometBFT spec, secret connection"}
+    key:  {iota: true,  why: "key files name the key type", source: "CometBFT priv_validator_key.json"}
+    vm:   {iota: false, why: "role absent", source: "-"}
+  fabric:
+    tx:   {iota: true,  why: "X.509 certificates name the key and signature algorithm; channel capabilities gate them", source: "RFC 5280; Fabric MSP"}
+    cons: {iota: true,  why: "orderer identities are X.509 certificates", source: "RFC 5280; Fabric MSP"}
+    p2p:  {iota: true,  why: "TLS negotiates the algorithms", source: "RFC 8446"}
+    key:  {iota: true,  why: "MSP configuration and PEM files name the algorithm", source: "Fabric MSP"}
+    vm:   {iota: false, why: "role absent", source: "-"}
+  polkadot-sdk:
+    tx:   {iota: true,  why: "MultiSignature is a tagged union of schemes", source: "Polkadot specification"}
+    cons: {iota: true,  why: "digest items carry a consensus engine id, keys a key type and crypto type id", source: "Polkadot specification"}
+    p2p:  {iota: true,  why: "libp2p negotiates the secure channel by protocol id", source: "libp2p noise and peer-id specs"}
+    key:  {iota: true,  why: "keystore entries are indexed by key type", source: "Substrate keystore"}
+    vm:   {iota: true,  why: "each host function names its algorithm and version", source: "Polkadot specification, host API"}
+  aptos-core:
+    tx:   {iota: true,  why: "the authenticator is a tagged union; AnySignature variants are feature gated", source: "AIP-55"}
+    cons: {iota: false, why: "validator keys are BLS12-381 without identifier", source: "Aptos validator set format"}
+    p2p:  {iota: false, why: "the handshake fixes Noise IK over X25519", source: "Aptos network specification"}
+    key:  {iota: true,  why: "AIP-80 key strings carry a scheme prefix", source: "AIP-80"}
+    vm:   {iota: true,  why: "native functions name the algorithm and are feature gated", source: "Aptos framework"}
+  sui:
+    tx:   {iota: true,  why: "a flag byte precedes every signature and key; schemes are gated by protocol version", source: "Sui documentation, signatures"}
+    cons: {iota: false, why: "committee keys are BLS12-381 without identifier", source: "Sui committee format"}
+    p2p:  {iota: true,  why: "QUIC negotiates its cipher suite through TLS 1.3", source: "RFC 9001"}
+    key:  {iota: true,  why: "keystore entries start with the scheme flag", source: "Sui keystore"}
+    vm:   {iota: true,  why: "native functions name the algorithm and are gated by protocol version", source: "Sui framework"}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 EXT = {
@@ -12,9 +13,10 @@ LINE_COMMENT = {"go": "//", "rust": "//", "java": "//", "csharp": "//", "cpp": "
 
 
 def is_excluded(rel: Path, exclude_dirs, extra) -> bool:
-    parts = rel.parts
-    if any(p.lower() in exclude_dirs for p in parts[:-1]):
-        return True
+    for p in rel.parts[:-1]:
+        low = p.lower()
+        if low in exclude_dirs or (low.endswith(("test", "tests")) and low != "latest") or any(t in exclude_dirs for t in re.split(r"[._\-]", low)):
+            return True
     s = rel.as_posix()
     return any(s == e or s.startswith(e.rstrip("/") + "/") for e in extra)
 

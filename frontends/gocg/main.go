@@ -109,9 +109,20 @@ func main() {
 	cg.DeleteSyntheticNodes()
 	fmt.Fprintf(os.Stderr, "callgraph (%s): %d nodes in %s\n", *algo, len(cg.Nodes), time.Since(t0).Round(time.Second))
 
-	inClient := func(f *ssa.Function) bool {
-		return f != nil && f.Pkg != nil && strings.HasPrefix(f.Pkg.Pkg.Path(), *prefix)
+	pkgPath := func(f *ssa.Function) string { // instantiated generics and nested functions inherit their origin's package
+		for f != nil {
+			if f.Pkg != nil {
+				return f.Pkg.Pkg.Path()
+			}
+			if o := f.Origin(); o != nil && o != f {
+				f = o
+			} else {
+				f = f.Parent()
+			}
+		}
+		return ""
 	}
+	inClient := func(f *ssa.Function) bool { return strings.HasPrefix(pkgPath(f)+"/", *prefix) }
 	rel := func(p string) string {
 		if r, err := filepath.Rel(*dir, p); err == nil && !strings.HasPrefix(r, "..") {
 			return filepath.ToSlash(r)
@@ -157,7 +168,7 @@ func main() {
 				if f.Syntax() != nil {
 					end = prog.Fset.Position(f.Syntax().End()).Line
 				}
-				_ = fe.Encode(fn{f.String(), rel(pos.Filename), pos.Line, end, f.Signature.String(), f.Pkg.Pkg.Path(), f.Object() != nil && f.Object().Exported()})
+				_ = fe.Encode(fn{f.String(), rel(pos.Filename), pos.Line, end, f.Signature.String(), pkgPath(f), f.Object() != nil && f.Object().Exported()})
 			}
 			fw.Flush()
 			fo.Close()

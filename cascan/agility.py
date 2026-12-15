@@ -1,15 +1,19 @@
 """Stage 3 (Algorithm 2): agility attributes, levels, scores A(c, r), spread H(c, a), and leak count Lambda(c, a).
 
-Attributes of a site s in function u (static approximations; validated against manual labels in RQ2):
-  tau   type leakage    u is exported and its signature names a concrete algorithm type.
-  delta dispatch        the call goes through an interface/trait, or u's signature takes an abstract signer/verifier/
-                        hasher (interface, trait object, generic bound).
-  gamma runtime choice  u's file selects among algorithms at run time (switch/match over a key or scheme type), or
-                        the same call site dispatches to several algorithms of one family.
-  iota  wire identifier u's file (or the wrapper's file) carries an algorithm identifier in serialized data.
-  omega wrapper         the site calls a client-side wrapper rather than a library.
+The attributes describe the binding context of a site s, that is, the calling function u and the client-owned provider
+functions that the call resolves to:
+  tau    type leakage     u is visible outside its module and its signature names a type of a concrete algorithm of the
+                          site's family, or a byte array whose fixed length is that of a classical key or signature.
+  delta  dispatch         the receiver's static type is algorithm neutral: an interface, trait, or generic parameter
+                          whose name does not denote an algorithm, or a tagged union of schemes. An interface such as
+                          IEthereumEcdsa hides the library but still fixes the algorithm, so it does not count.
+  gamma  runtime choice   the binding context branches over schemes (a switch or match on a key, signature, or scheme
+                          type, or one with arms for two or more algorithms), or the call dispatches to two or more.
+  iota   wire identifier  from the specification, per client and role (config/wire.yaml).
+  omega  wrapper          the call targets a client-owned function instead of a library.
 Level (Eq. 3): 4 if delta & gamma & iota & !tau; 3 if delta & gamma & !tau & !iota; 2 if delta & !gamma & !tau;
                1 if omega (and none above); 0 otherwise.
+Score (Eq. 4): A(c, r) = lambda (1 - h) + (1 - lambda) mean(level) / 4, where h is the share of sites at level 0 or 1.
 """
 from __future__ import annotations
 
@@ -20,25 +24,23 @@ from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from . import catalog as K
-from .config import OUT
+from .config import OUT, ROOT
 
 ALG_TOKEN = re.compile(
-    r"secp256k1|secp256r1|ecdsa|ed25519|sr25519|schnorr|bls|blst|bn254|bn256|altbn128|keccak|sha256|sha3|ripemd|"
-    r"blake2|blake3|ecies|x25519|kzg|p256|scrypt|pbkdf2|ellswift", re.I)
-ABSTRACT = re.compile(
-    r"\bdyn\s+\w|\bimpl\s+[A-Z]\w*|<\s*[A-Z]\w*\s*:\s*\w|\bwhere\b|\b(I[A-Z]\w*)\b|"
-    r"\w*(Signer|Verifier|SignatureAlgorithm|SignatureScheme|Hasher|KeyType|Algorithm|Scheme|Provider|PubKey|PrivKey|"
-    r"PublicKey|SecretKey|Keypair|KeyPair)\b(?!\w)", re.X)
-CONCRETE_IN_ABSTRACT = re.compile(r"(Secp256k1|Ed25519|Bls|BLS|Ecdsa|ECDSA|Schnorr)\w*(PubKey|PublicKey|SecretKey|PrivKey)")
-RUNTIME_SELECT = re.compile(
-    r"(switch|match|when|case)\b[^\n{]{0,120}(key_?type|KeyType|sig_?type|SigType|SignatureType|algorithm|Algorithm|"
-    r"scheme|Scheme|curve|Curve|flag|Flag|kind|Kind)", re.I)
-WIRE_ID = re.compile(
-    r"KeyType|key_type|keyType|SigType|sig_type|SignatureScheme|signature_scheme|SchemeId|scheme_flag|SignatureFlag|"
-    r"AlgorithmIdentifier|TypeURL|type_url|TypeUrl|multicodec|Multicodec|PubKeyType|pub_key_type|CryptoKind|"
-    r"crypto_type|KeyKind|key_kind|SIG_TYPE|KEY_TYPE|signatureType|keyAlgorithm")
+    r"secp256k1|secp256r1|ecdsa|ed25519|sr25519|schnorr|\bbls|bls12|BLS|blst|bn254|bn256|altbn128|keccak|sha256|sha3|ripemd|"
+    r"blake2|blake3|ecies|x25519|kzg|p256|scrypt|pbkdf2|ellswift|taproot|tapscript|poseidon|blobproof", re.I)
+FIXED_LEN = re.compile(r"\[\s*(?:33|48|64|65|96)\s*\]\s*(?:byte|uint8)|\[\s*u8\s*;\s*(?:33|48|64|65|96)\s*\]|"
+                       r"\bBytes(?:48|65|96)\b|\bB(?:384|520|768)\b|\bFixedBytes<(?:33|48|64|65|96)>")
+BRANCH = re.compile(r"\b(?:switch|match|when)\b([^\n{]{0,160})\{?")
+SCHEME_VAR = re.compile(
+    r"(?:(?:key|sig|signature|pubkey|pub_key|crypto|hash|digest|curve|cipher|kdf|auth\w*)_?(?:type|kind|scheme|algo\w*|id|version|flag|suite|family))"
+    r"|scheme|algorithm|\balgo\b|sigversion|(?:pub_?key|priv_?key|public_?key|private_?key|signature|\bsig\b|\bpk\b|\bkey\b)\W*(?:\.\(type\)|$)", re.I)
+STATE_SCHEME = re.compile(r"HashScheme|PathScheme|StateScheme")     # go-ethereum's trie layouts, not algorithms
+TOKEN_FAMILY = {"sig": r"secp256k1|secp256r1|p256|ed25519|sr25519|schnorr|bls|ecdsa|rsa|taproot|passkey|webauthn|zklogin|multisig",
+                "hash": r"keccak|sha-?256|sha2|sha3|sha-?512|blake2|blake3|ripemd|poseidon"}
 
 
 @lru_cache(maxsize=20000)
@@ -49,16 +51,41 @@ def _text(root: str, rel: str) -> str:
         return ""
 
 
-ID_METHOD = re.compile(r"(^|[.:])(Type|KeyType|key_type|Scheme|scheme|SchemeFlag|scheme_flag|flag|Algorithm|algorithm|"
-                       r"AlgorithmName|getAlgorithm|GetAlgorithm|TypeTag|type_tag|sig_type|SigType)$")
+@lru_cache(maxsize=1)
+def wire_table() -> dict:
+    return yaml.safe_load((ROOT / "config" / "wire.yaml").read_text(encoding="utf-8"))["wire"]
 
 
-def _owner(fn: str) -> str:
-    """Receiver/container of a function id: '(*p.T).M' -> 'p.T'; 'src:f::T::m' -> 'src:f::T'."""
-    m = re.match(r"^\(\*?([^)]+)\)\.", fn)
-    if m:
-        return m.group(1)
-    return fn.rsplit("::", 1)[0] if "::" in fn else ""
+def wire_id(client: str, roles: str, family: str) -> bool:
+    """iota of a site: some role of the site has a gated algorithm identifier on the wire."""
+    t = wire_table().get(client.split("@", 1)[0], {})
+    rs = [r for r in str(roles).split(",") if r and r != "hash"]
+    if family == "hash":
+        rs = [r for r in rs if r == "vm"]
+    return any(t.get(r, {}).get("iota", False) for r in rs)
+
+
+def selects_scheme(body: str) -> bool:
+    """A branch over a scheme discriminant, or one whose arms name two or more algorithms of one family."""
+    for m in BRANCH.finditer(body):
+        if SCHEME_VAR.search(m.group(1).strip()) and not STATE_SCHEME.search(body):
+            return True
+        depth, end = 0, min(len(body), m.end() + 3000)
+        i = body.find("{", m.start(), m.end() + 40)
+        if i < 0:
+            continue
+        j = i
+        while j < end:
+            depth += {"{": 1, "}": -1}.get(body[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        arms = " ".join(re.findall(r"(?:case\s+([^:\n]+):)|([^\n{};]+?)\s*(?:=>|->)", body[i:j]) and
+                        ["".join(x) for x in re.findall(r"(?:case\s+([^:\n]+):)|([^\n{};]+?)\s*(?:=>|->)", body[i:j])])
+        for rx in TOKEN_FAMILY.values():
+            if len({t.lower() for t in re.findall(rx, arms, re.I)}) >= 2:
+                return True
+    return False
 
 
 def _body(root: str, fninfo: dict) -> str:
@@ -82,7 +109,7 @@ def level(t, d, g, i, w) -> int:
     return 0
 
 
-def classify(client, root: Path, inv: pd.DataFrame, fns_path: Path, wrappers: pd.DataFrame) -> pd.DataFrame:
+def classify(client, root: Path, inv: pd.DataFrame, fns_path: Path, lang: str) -> pd.DataFrame:
     fns = {}
     if fns_path.exists():
         with open(fns_path, encoding="utf-8") as fh:
@@ -91,78 +118,113 @@ def classify(client, root: Path, inv: pd.DataFrame, fns_path: Path, wrappers: pd
                 fns[f["fn"]] = f
     cat = K.load()
     fam = {a: v["family"] for a, v in cat.algorithms.items()}
-    owners_with_id = {_owner(f) for f in fns if ID_METHOD.search(f.rsplit(".", 1)[-1].rsplit("::", 1)[-1])}
-    wset = set(wrappers["fn"]) if len(wrappers) else set()
-    multi = inv.groupby(["fn", "file", "line"])["alg"].agg(lambda s: set(s)).to_dict()
-    lang_of = inv.attrs.get("lang", "go")
+    selects = lru_cache(maxsize=None)(lambda fn: selects_scheme(_body(str(root), fns[fn])) if fn in fns else False)
+    asym = {"sig", "kem"}
+
+    def leaks(f: dict, family: str) -> bool:
+        if not f.get("exported"):
+            return False
+        sig = f.get("sig", "")
+        types = sig[sig.find("("):] if "(" in sig else sig     # parameters and results, without the function's own name
+        group = asym if family in asym else {family}
+        for p in f.get("sig_paths", []):
+            a = cat.algorithm_of(lang, p)
+            if a and fam[a] in group and not a.endswith("-abstract"):
+                return True
+        if lang == "go":
+            for p in re.findall(r"[\w./\-]+\.[A-Z]\w*", types):
+                a = cat.algorithm_of("go", p)
+                if a and fam[a] in group and not a.endswith("-abstract"):
+                    return True
+            if family in asym and re.search(r"crypto/(ecdsa|ed25519|rsa)\.\w*Key", types):
+                return True
+        elif lang != "rust":      # class names carry the algorithm in Java, C#, and C++
+            for w in re.findall(r"\b[A-Z]\w+", types):
+                a = cat.algorithm_of(lang, w)
+                if a and fam[a] in group and not a.endswith("-abstract"):
+                    return True
+        return family in asym and bool(FIXED_LEN.search(types))
+
     rows = []
     for r in inv.itertuples(index=False):
         f = fns.get(r.fn, {})
-        sig = f.get("sig", "")
-        exported = bool(f.get("exported", False))
-        body = _body(str(root), f) if f else ""
-        apis = [a for a in str(r.api).split("|") if a]
-        wbodies = " ".join(_body(str(root), fns[a]) for a in apis if a in fns)
-        sig_crypto = bool(ALG_TOKEN.search(sig)) or any(
-            ALG_TOKEN.search(p) or cat.match(lang_of, p + "::x") or cat.match(lang_of, p + ".x") for p in f.get("sig_paths", []))
-        tau = exported and sig_crypto
-        delta = bool(r.iface) or (bool(r.dyn) and not str(r.api).startswith("(ext:")) or \
-            (bool(ABSTRACT.search(sig)) and not sig_crypto)
-        same_fam = {a for a in multi.get((r.fn, r.file, r.line), set()) if fam[a] == fam[r.alg]}
-        gamma = len(same_fam) >= 2 or bool(RUNTIME_SELECT.search(body)) or bool(RUNTIME_SELECT.search(wbodies))
-        iota = any(_owner(a) in owners_with_id for a in apis) or bool(WIRE_ID.search(body)) or bool(WIRE_ID.search(wbodies))
+        apis = [a for a in str(r.api).split("|") if a in fns]
+        iface = str(r.iface)
+        neutral = bool(iface) and not ALG_TOKEN.search(iface.rsplit("/", 1)[-1])
+        algs = str(r.alg).split("|")
+        tau = leaks(f, r.family)
+        delta = neutral or bool(r.abstract)
+        gamma = (delta and len(algs) >= 2) or selects(r.fn) or any(selects(a) for a in apis)
+        iota = wire_id(client, r.roles, r.family)
         omega = bool(r.omega)
         rows.append({**r._asdict(), "tau": tau, "delta": delta, "gamma": gamma, "iota": iota,
                      "level": level(tau, delta, gamma, iota, omega)})
     return pd.DataFrame(rows)
 
 
-def scores(sites: pd.DataFrame, lambdas=(0.0, 0.25, 0.5, 0.75, 1.0)) -> pd.DataFrame:
-    """A(c, r) = lambda * min l / 4 + (1 - lambda) / (4 |S_cr|) * sum l, one row per (client, role, lambda)."""
+LAMBDAS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def score(levels: pd.Series, lam: float = 0.5) -> float:
+    return lam * (1 - (levels <= 1).mean()) + (1 - lam) * levels.mean() / 4
+
+
+def scores(sites: pd.DataFrame, lambdas=LAMBDAS) -> pd.DataFrame:
+    """A(c, r), one row per (client, role, lambda); also restricted to quantum-vulnerable sites (A_qv)."""
     rows = []
     s = sites.assign(role=sites["roles"].fillna("").str.split(",")).explode("role")
     s = s[s["role"] != ""]
     for (c, role), g in s.groupby(["client", "role"]):
-        lv = g["level"]
+        lv, q = g["level"], g.loc[g["qv"], "level"]
         for lam in lambdas:
-            rows.append({"client": c, "role": role, "lambda": lam, "n_sites": len(g),
-                         "A": lam * lv.min() / 4 + (1 - lam) * lv.mean() / 4,
-                         "min_level": int(lv.min()), "mean_level": lv.mean(),
+            rows.append({"client": c, "role": role, "lambda": lam, "n_sites": len(g), "n_qv": len(q),
+                         "A": score(lv, lam), "A_qv": score(q, lam) if len(q) else None,
+                         "hardwired": (lv <= 1).mean(), "mean_level": lv.mean(),
                          **{f"share_L{k}": (lv == k).mean() for k in range(5)}})
     return pd.DataFrame(rows)
+
+
+def entropy(modules: pd.Series, n_modules: int) -> float:
+    """Shannon entropy of the sites over modules, normalized by log |M_c| (Eq. 5)."""
+    p = modules.value_counts(normalize=True)
+    h = -sum(x * math.log(x) for x in p)
+    return max(0.0, h / math.log(n_modules)) if n_modules > 1 else 0.0
 
 
 def spread(sites: pd.DataFrame, n_modules: int) -> pd.DataFrame:
     """Normalized module entropy H(c, a) and leak count Lambda(c, a) per algorithm."""
     rows = []
-    for (c, a), g in sites.groupby(["client", "alg"]):
-        p = g["module"].value_counts(normalize=True)
-        h = -(p * p.map(math.log)).sum()
+    e = sites.assign(a=sites["alg"].str.split("|")).explode("a")
+    for (c, a), g in e.groupby(["client", "a"]):
         rows.append({"client": c, "alg": a, "family": g["family"].iloc[0], "qv": bool(g["qv"].iloc[0]),
-                     "n_sites": len(g), "n_modules": p.size,
-                     "H": max(0.0, h / math.log(n_modules)) if n_modules > 1 else 0.0,
-                     "Lambda": int(g.loc[g["tau"], "fn"].nunique())})
+                     "n_sites": len(g), "n_files": g["file"].nunique(), "n_modules": g["module"].nunique(),
+                     "H": entropy(g["module"], n_modules), "Lambda": int(g.loc[g["tau"], "fn"].nunique()),
+                     "mean_level": g["level"].mean()})
     return pd.DataFrame(rows)
+
+
+def n_modules(fns_path: Path) -> int:
+    mods = set()
+    if fns_path.exists():
+        with open(fns_path, encoding="utf-8") as fh:
+            for line in fh:
+                f = json.loads(line)["file"]
+                mods.add(f.rsplit("/", 1)[0] if "/" in f else ".")
+    return max(2, len(mods))
 
 
 def run(client, root: Path, lang: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     inv = pd.read_csv(OUT / "inventory" / f"{client}.csv", keep_default_na=False)
-    wr_path = OUT / "inventory" / f"{client}.wrappers.csv"
-    wr = pd.read_csv(wr_path, keep_default_na=False) if wr_path.exists() and wr_path.stat().st_size > 1 else pd.DataFrame(columns=["fn", "file"])
     fns_path = OUT / "cg" / f"{client}.fn.jsonl"
     if inv.empty:
         return inv, pd.DataFrame(), pd.DataFrame()
-    for col in ("dyn", "omega", "qv"):
+    for col in ("dyn", "omega", "qv", "abstract"):
         inv[col] = inv[col].astype(str).str.lower().isin(("true", "1"))
-    inv.attrs["lang"] = lang
-    sites = classify(client, root, inv, fns_path, wr)
-    modules = set()
-    if fns_path.exists():
-        with open(fns_path, encoding="utf-8") as fh:
-            for line in fh:
-                f = json.loads(line)
-                modules.add(f["file"].rsplit("/", 1)[0] if "/" in f["file"] else ".")
-    sc, sp = scores(sites), spread(sites, max(2, len(modules)))
+    inv["iface"] = inv["iface"].fillna("")
+    sites = classify(client, root, inv, fns_path, lang)
+    m = n_modules(fns_path)
+    sites["n_modules_client"] = m
+    sc, sp = scores(sites), spread(sites, m)
     d = OUT / "agility"
     d.mkdir(parents=True, exist_ok=True)
     sites.to_csv(d / f"{client}.sites.csv", index=False)

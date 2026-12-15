@@ -47,4 +47,4 @@ class Config:
 def load(path: Path | None = None) -> Config:
     raw = yaml.safe_load((path or ROOT / "config" / "clients.yaml").read_text(encoding="utf-8"))
     clients = tuple(Client(exclude=tuple(c.pop("exclude", ())), **c) for c in raw["clients"])
-    return Config(clients, frozenset(raw["exclude_dirs"]), re.compile("|".join(raw["test_file_patterns"])))
+    return Config(clients, frozenset(raw["exclude_dir_parts"]), re.compile("|".join(raw["test_file_patterns"])))

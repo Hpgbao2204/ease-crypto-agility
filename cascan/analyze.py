@@ -41,8 +41,8 @@ def callgraph(c: Client, cfg: Config, root: Path, cid: str, cgo: bool = False) -
             info.update(load_errors=int(m.group(1)), ill_typed_pkgs=int(m.group(2)))
     else:
         files = list(loc.source_files(root, c.lang, cfg.exclude_dirs, cfg.test_file_re, c.exclude))
-        nf, nc, ne = tscg.build(root, c.lang, files, edges, fns)
-        info = {"prefix": "src:", "files": len(files), "functions": nf, "calls": nc}
+        nf, nc, ne, typed = tscg.build(root, c.lang, files, edges, fns)
+        info = {"prefix": "src:", "files": len(files), "functions": nf, "calls": nc, "typed_receivers": round(typed, 3)}
     info["cg_seconds"] = round(time.time() - t, 1)
     return info
 
