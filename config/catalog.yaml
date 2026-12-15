@@ -199,12 +199,12 @@ wrapper_path: '(^|[/_.:-])(crypto|cryptography|signature|signatures|signing|sign
 # Patterns match fully qualified function names inside the client itself.
 anchors:
   go-ethereum:
-    tx:   ['github\.com/ethereum/go-ethereum/core/types\.(Sender|SignTx|SignNewTx|LatestSigner.*)', '\(\*github\.com/ethereum/go-ethereum/core/txpool.*\)\.(Add|validateTx)']
-    p2p:  ['github\.com/ethereum/go-ethereum/p2p/rlpx\.', 'github\.com/ethereum/go-ethereum/p2p/discover\.', 'github\.com/ethereum/go-ethereum/p2p/enode\.']
-    hash: ['github\.com/ethereum/go-ethereum/trie\.', 'github\.com/ethereum/go-ethereum/triedb\.', 'github\.com/ethereum/go-ethereum/core/state\.']
-    vm:   ['github\.com/ethereum/go-ethereum/core/vm\.\(\*?(ecrecover|bn256.*|bls12381.*|p256Verify|kzgPointEvaluation|sha256hash|ripemd160hash|blake2F)\)\.Run']
-    cons: ['github\.com/ethereum/go-ethereum/consensus\.', 'github\.com/ethereum/go-ethereum/beacon\.']
-    key:  ['github\.com/ethereum/go-ethereum/accounts/keystore\.', 'github\.com/ethereum/go-ethereum/accounts/scwallet\.']
+    tx:   ['go-ethereum/core/types\.(Sender|SignTx|SignNewTx|MustSignNewTx|LatestSigner\w*|\w*[sS]igner)', 'go-ethereum/core/txpool', 'go-ethereum/core/(state_transition|state_processor)', 'go-ethereum/internal/ethapi\.\(?\w*TransactionAPI', 'go-ethereum/accounts/abi/bind']
+    p2p:  ['go-ethereum/p2p']
+    hash: ['go-ethereum/(trie|triedb|core/state|core/rawdb|ethdb)', 'go-ethereum/core/types\.(DeriveSha|\w*Hash)']
+    vm:   ['go-ethereum/core/vm\.(ecrecover|bn256\w*|bls12381\w*|p256Verify|kzgPointEvaluation|sha256hash|ripemd160hash|blake2F|dataCopy|bigModExp)\)\.Run', 'go-ethereum/core/vm\.(opKeccak256|opSha3)']
+    cons: ['go-ethereum/(consensus|beacon|eth/catalyst)']
+    key:  ['go-ethereum/(accounts/keystore|accounts/scwallet|accounts/usbwallet|cmd/clef|signer)']
   prysm:
     cons: ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/core/(signing|blocks|altair|helpers)\.', 'github\.com/OffchainLabs/prysm/v\d+/validator/client\.']
     p2p:  ['github\.com/OffchainLabs/prysm/v\d+/beacon-chain/p2p\.']

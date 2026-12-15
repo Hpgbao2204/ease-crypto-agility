@@ -30,37 +30,45 @@ Khả năng một hệ thống đổi thuật toán mật mã mà không phải 
 - Người viết EIP/BIP: biết vai trò nào nên chuyển trước, vì chỉ cần thương lượng giữa các peer và không cần fork.
 - Cộng đồng SE: có thêm một trường hợp thực nghiệm về migration thư viện ở quy mô lớn, trong miền phần mềm đòi hỏi độ tin cậy cao.
 
-## 2. Reviewer (người hay AI) sẽ chấm gì
+## 2. Thực nghiệm theo từng câu hỏi nghiên cứu
 
-Bài EASE là bài SE thực nghiệm. Thang chấm thường gồm:
-- tính mới và tầm quan trọng;
-- độ chặt của phương pháp, gồm tính đúng của công cụ, tính đúng của khái niệm được đo, và thống kê;
-- độ tin cậy của kết quả;
-- khả năng tái lập;
-- phần Threats;
-- cách trình bày.
+Reviewer bài SE thực nghiệm chấm nặng nhất ở câu hỏi "làm sao biết con số này đúng". Vì vậy mỗi RQ đều mang theo phần kiểm chứng của chính nó.
 
-Muốn đạt trên 85 điểm, bài phải trả lời trước được mọi câu hỏi "làm sao biết con số này đúng". Bảng dưới liệt kê các điểm yếu reviewer chắc chắn sẽ hỏi và cách thực nghiệm phải chặn trước từng điểm.
+**RQ1 (Inventory). Mật mã được dùng ở đâu và như thế nào trong blockchain client?**
+- Đối tượng: 15 repo, 5 ngôn ngữ.
+- Cách đo:
+  - Front-end Go dùng call graph chính xác (VTA).
+  - Front-end Rust, Java, C#, C++ dùng tree-sitter, có phân giải import.
+  - Catalog API crypto, wrapper được phát hiện tự động.
+  - Vai trò được gán theo anchor gần nhất.
+- Đầu ra: số chỗ gọi theo thuật toán và vai trò, kích thước đồ thị, tỉ lệ chỗ gọi chưa gán vai trò.
+- Kiểm chứng:
+  - Hai người gán nhãn một mẫu phân tầng khoảng 400 chỗ gọi và khoảng 200 file ngẫu nhiên, để đo precision và recall theo từng ngôn ngữ, kèm Cohen κ.
+  - So với hai baseline grep: grep theo token và grep theo lời gọi.
 
-| # | Reviewer sẽ hỏi | Cách chặn (đưa vào thực nghiệm) |
-|---|---|---|
-| W1 | Công cụ tìm chỗ gọi crypto có đúng không? | **Tạo ground truth bằng tay.** Lấy mẫu phân tầng khoảng 400 chỗ gọi (theo client, ngôn ngữ, thuật toán) cùng khoảng 200 file ngẫu nhiên để tìm các chỗ công cụ bỏ sót. Hai người gán nhãn độc lập, báo Cohen κ, rồi báo precision và recall của công cụ theo từng ngôn ngữ. |
-| W2 | Có đúng là cần call graph không, hay grep cũng đủ? | **So với baseline.** Dùng hai baseline: (a) grep theo import và tên hàm, (b) Semgrep với bộ rule crypto. Báo precision, recall và F1 của CAScan so với cả hai. Riêng với Go, so thêm front-end tree-sitter với front-end VTA chính xác, để chứng minh front-end gần đúng cho Rust, Java, C# và C++ vẫn chấp nhận được. |
-| W3 | Thang L0–L4 do tác giả tự đặt ra. Có ý nghĩa gì không? | **Kiểm định tính đúng của thang đo.** Thang đo có ý nghĩa nếu mức agility *trước* một lần đổi thuật toán dự đoán được công sức của lần đổi đó. Cần báo tương quan Spearman giữa A trước sự kiện và churn Δ cùng thời gian D, kèm khoảng tin cậy bootstrap. Ngoài ra chạy phân tích độ nhạy theo λ và theo cách gán trọng số giữa các mức. |
-| W4 | Gán vai trò có đúng không? | Đo độ chính xác của ρ trên chính mẫu ground truth ở W1. So hai cách gán: reachability thuần và anchor gần nhất. Báo tỉ lệ chỗ gọi không gán được vai trò. |
-| W5 | Có bao nhiêu lần đổi thuật toán? Quá ít thì mô hình công sức vô nghĩa. | **Mở rộng tập sự kiện lên ít nhất 60.** Ngoài các lần đổi chữ ký lớn, tính cả đổi thư viện (herumi→blst, btcec v1→v2, libsecp256k1 bump lớn), đổi hàm hash hay KDF, thêm precompile, đổi transport (BIP-324, Noise). Dùng mô hình ít biến (≤ 4), báo LOOCV, bootstrap và hiệu ứng ngẫu nhiên theo client. Kết luận chỉ ở mức "chỉ báo" kèm khoảng tin cậy. |
-| W6 | Gán nhãn sự kiện (Algorithm 3) có đúng không? | Hai người gán nhãn tất cả ứng viên, báo κ. Báo precision của bộ dò tự động. Kiểm SZZ thủ công trên một mẫu commit gây lỗi. |
-| W7 | Chi phí hậu lượng tử là bịa hay đo? | Kích thước khóa và chữ ký lấy theo spec. Thời gian verify đo thật trên máy (≥ 10.000 lần chạy, báo trung vị và IQR). Phân bố giao dịch lấy từ block thật (mỗi chuỗi ≥ 1.000 block, trải đều trong 30 ngày). Chạy độ nhạy với gộp chữ ký và với nén. |
-| W8 | Kết quả có tổng quát được không? | Có 15 repo, 5 ngôn ngữ, 8 hệ sinh thái, cả chuỗi công khai lẫn permissioned (Fabric). Phân tích thêm theo thời gian: chạy lại inventory tại 3 bản phát hành của mỗi client trong 3 năm để xem agility tăng hay giảm. |
-| W9 | Có tái lập được không? | Toàn bộ pipeline chạy bằng một lệnh trong WSL Ubuntu (hoặc Docker), tag được ghim, kèm bộ dữ liệu và nhãn tay. Gói này được đưa lên kho ẩn danh khi nộp bài. |
-| W10 | Kết quả có dùng được vào việc gì không? | Mỗi RQ kết thúc bằng một hàm ý cụ thể cho người bảo trì và người viết spec, ví dụ thứ tự nên chuyển giữa các vai trò, hoặc các anti-pattern làm lộ kiểu dữ liệu. |
+**RQ2 (Agility). Các client agile đến mức nào theo từng vai trò, và mẫu thiết kế nào cản trở việc thay thuật toán?**
+- Cách đo:
+  - 5 thuộc tính τ δ γ ι ω của từng chỗ gọi, xếp vào mức L0–L4.
+  - Điểm A(c, r) với λ ∈ {0; 0,25; 0,5; 0,75; 1}.
+  - Độ lan H̃(c, a) và số chỗ lộ kiểu Λ(c, a).
+- Kiểm chứng: hai người gán nhãn 5 thuộc tính trên cùng mẫu của RQ1, để đo độ chính xác của bộ phân loại.
+- Kiểm định thang đo: tương quan giữa mức agility trước mỗi lần đổi thuật toán với công sức thật của lần đổi đó. Phần này được trình bày chung với RQ3.
 
-### Câu hỏi nghiên cứu sau khi chỉnh
+**RQ3 (History). Các lần đổi thuật toán trong quá khứ tốn bao nhiêu công sức, để lại bao nhiêu lỗi, và agility trước sự kiện có giải thích được công sức không?**
+- Cách đo:
+  - Tìm ứng viên trong commit message và trong file manifest phụ thuộc.
+  - Gom ứng viên thành sự kiện.
+  - Đo công sức D, Δ, F, P và hậu quả B_W (SZZ), R.
+  - Chạy snapshot trước mỗi sự kiện.
+- Kiểm chứng: hai người xác nhận từng sự kiện (cột `label`) và báo κ. Kiểm tra tay SZZ trên một mẫu.
 
-- **RQ1 (Inventory):** Mật mã được dùng ở đâu và dùng như thế nào trong blockchain client? Trả lời bằng phân bố theo vai trò và thuật toán, cùng độ lan qua các module. Kèm phần kiểm chứng công cụ (W1, W2, W4).
-- **RQ2 (Agility):** Các client agile đến mức nào theo từng vai trò, và những mẫu thiết kế nào cản trở việc thay thuật toán? Kèm phần kiểm định thang đo (W3).
-- **RQ3 (History):** Các lần đổi thuật toán trong quá khứ tốn bao nhiêu công sức và để lại bao nhiêu lỗi? Agility trước sự kiện có giải thích được công sức không?
-- **RQ4 (PQ cost):** Chuyển sang hậu lượng tử tốn bao nhiêu công sức và tài nguyên, theo từng client và từng vai trò?
+**RQ4 (PQ cost). Chuyển sang hậu lượng tử tốn bao nhiêu công sức và tài nguyên?**
+- Mô hình công sức: OLS với khoảng tin cậy bootstrap và sai số LOOCV, dự đoán Δ_PQ(c, r).
+- Mô hình tài nguyên:
+  - Kích thước khóa và chữ ký theo FIPS 204/205 và đặc tả Falcon.
+  - Mẫu block thật của Bitcoin, Ethereum, Cosmos, Solana và Aptos.
+  - Thời gian ký và verify đo bằng benchmark.
+  - Kết quả ra θ(Σ), cùng việc chữ ký có còn vừa một gói tin Solana hay không.
 
 ## 3. Môi trường chạy
 
@@ -77,10 +85,9 @@ Muốn đạt trên 85 điểm, bài phải trả lời trước được mọi 
 
 ## 4. Lịch làm việc đề xuất
 
-| Tuần | Việc |
+| Giai đoạn | Việc |
 |---|---|
-| 1 | Clone xong. Chạy front-end Go cho 5 client. Hoàn thiện catalog và anchors. Viết front-end tree-sitter (Rust trước). |
-| 2 | Front-end Java, C#, C++. Chạy baseline grep và Semgrep. Lấy mẫu ground truth và gán nhãn hai người (W1, W2, W4). |
-| 3 | Tính thuộc tính và mức agility. Đào lịch sử, gán nhãn sự kiện, SZZ (W5, W6). |
-| 4 | Snapshot trước sự kiện và kiểm định thang đo (W3). Chạy mô hình công sức. Benchmark và lấy mẫu block (W7). Phân tích theo thời gian (W8). |
-| 5 | Vẽ hình kết quả, điền số vào bài, viết Threats, đóng gói bộ tái lập (W9). |
+| Chạy máy | `scripts/run_all.sh` chạy toàn bộ RQ1–RQ4 (xem `docs/RUN.md`). |
+| Gán nhãn | Hai người gán nhãn `out/validation/sample_sites.csv`, `sample_files.csv` và cột `label` trong `out/mining/*.events.csv`. |
+| Chạy lại | `STAGES="pre pq validate report"` để lấy kết quả theo nhãn, sau đó chạy `python -m cascan evaluate`. |
+| Viết | Điền số vào bài, vẽ hình kết quả, viết Threats, đóng gói bộ tái lập. |
