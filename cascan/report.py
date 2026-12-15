@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import OUT
+from .config import OUT, ROOT
+from .config import read_csvs as _csvs
 
 
 def _sh(cmd):
@@ -20,11 +21,8 @@ def _sh(cmd):
         return "n/a"
 
 
-def _csvs(pattern):
-    fs = [f for f in glob.glob(str(OUT / pattern)) if "@" not in Path(f).name]
-    frames = [pd.read_csv(f, keep_default_na=False) for f in fs if os.path.getsize(f) > 1]
-    frames = [f for f in frames if len(f)]
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+def _json(path, title):
+    return [f"{title}:", "", "```", path.read_text()[:9000], "```", ""] if path.exists() else [f"{title}: _not run_", ""]
 
 
 def _md(df, floatfmt=".2f"):
@@ -54,8 +52,6 @@ def write() -> Path:
     L += ["## Subjects", "", _md(pd.read_csv(subj)) if subj.exists() else "_not run_", ""]
 
     tests = json.loads((OUT / "tests.json").read_text()) if (OUT / "tests.json").exists() else {}
-    ev = OUT / "validation" / "evaluation.json"
-    evj = json.loads(ev.read_text()) if ev.exists() else {}
 
     # RQ1
     L += ["## RQ1: crypto inventory", ""]
@@ -83,7 +79,10 @@ def write() -> Path:
               r.pivot_table(index="client", columns="role", aggfunc="size", fill_value=0).reset_index().to_markdown(index=False), ""]
     if "rq1" in tests:
         L += ["Tests:", "", "```", json.dumps(tests["rq1"], indent=1), "```", ""]
-    L += ["Validation:", "", "```", json.dumps(evj, indent=1)[:9000] if evj else "labels missing: no precision or recall yet", "```", ""]
+    kept = ROOT / "results" / "oracle"
+    L += _json(kept / "summary.json", "Comparison with the calls recorded by compilers (results/oracle, see docs/VALIDATION.md)")
+    if (kept / "clients.csv").exists():
+        L += [_md(pd.read_csv(kept / "clients.csv"), ".0f"), ""]
 
     # RQ2
     L += ["## RQ2: agility", ""]
@@ -101,6 +100,8 @@ def write() -> Path:
             L += [f"{title} (lambda = 0.5):", "", p.reset_index().to_markdown(index=False), ""]
     if "rq2" in tests:
         L += ["Tests:", "", "```", json.dumps(tests["rq2"], indent=1), "```", ""]
+    L += _json(OUT / "breaktest" / "summary.json", "Break test: sites whose function the Go type checker rejects without the algorithm")
+    L += _json(OUT / "sensitivity" / "summary.json", "Sensitivity to role anchors and wire identifiers")
     sp = _csvs("agility/*.spread.csv")
     if len(sp):
         L += ["Spread of quantum-vulnerable algorithms (H normalized entropy, Lambda leaking functions):", "",
@@ -110,12 +111,18 @@ def write() -> Path:
     # RQ3
     L += ["## RQ3: past migrations", ""]
     evs = _csvs("mining/*.events.csv")
+    cov = _csvs("mining/*.coverage.csv")
+    if len(cov):
+        hit = cov["found"].astype(str) == "True"
+        L += [f"Mandatory specifications with an event: {int(hit.sum())} of {len(cov)} pairs of client and specification. Missing: "
+              + (", ".join(cov[~hit]["client"] + " " + cov[~hit]["spec"]) or "none"), ""]
+    L += _json(OUT / "oracle" / "szz.json", "Defect tracing against commits whose authors name the cause")
     if len(evs):
-        g = evs.groupby("client").agg(events=("event_id", "size"), spec=("origin", lambda x: (x == "spec").sum()), D_med=("D", "median"),
+        g = evs.groupby("client").agg(events=("event_id", "size"), confirmed=("confirmed", lambda x: (x.astype(str) == "True").sum()), spec=("origin", lambda x: (x == "spec").sum()), D_med=("D", "median"),
                                       Delta_med=("Delta", "median"), F_med=("F", "median"), P_sum=("P", "sum"), B_W_sum=("B_W", "sum"),
                                       R_sum=("R", "sum")).reset_index()
         L += [_md(g, ".0f"), "", "All events:", "",
-              _md(evs.assign(first=evs["first"].str[:10])[["event_id", "origin", "key", "kind", "first", "D", "Delta", "Delta_all", "Delta_test", "F", "P",
+              _md(evs.assign(first=evs["first"].str[:10])[["event_id", "origin", "key", "kind", "confirmed", "api_lines", "first", "D", "Delta", "Delta_all", "Delta_test", "F", "P",
                                                             "n_commits", "B_W", "R", "later_fixes", "window_complete"]], ".0f"), ""]
     fp = OUT / "pre_event" / "features.csv"
     if fp.exists():

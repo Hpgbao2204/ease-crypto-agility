@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 from scipy import stats as st
 
-from cascan import agility, blocks, catalog, config, inventory, mining, stats, tscg
+from cascan import agility, blocks, catalog, config, inventory, mining, oracle, stats, szz, tscg
+from cascan.compiled import java, rust
 
 
 @pytest.mark.parametrize("leaf,family,lang,expected", [
@@ -51,8 +52,6 @@ def test_dependency_names(line, names):
 
 
 def test_statistics():
-    assert stats.kappa(list("aabb"), list("aabb")) == 1
-    assert stats.kappa(list("abab"), list("aabb")) == pytest.approx(0)
     assert stats.holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
     assert stats.cliffs_delta([3, 4], [1, 2]) == 1
     assert stats.kendalls_w(np.array([[1, 1], [2, 2], [3, 3]])) == pytest.approx(1)
@@ -127,3 +126,58 @@ def test_config_is_consistent():
     wire = agility.wire_table()
     assert {c.id for c in cfg.clients} == set(wire)
     assert all(set(t) == {"tx", "cons", "p2p", "key", "vm"} for t in wire.values())
+
+
+def _sites(*rows):
+    return pd.DataFrame(rows, columns=["file", "line", "fn", "family", "alg", "api"])
+
+
+def test_match_with_compiler_is_one_to_one():
+    ref = _sites(("a.rs", 10, "m::f", "sig", "ed25519", "ext:x::verify"), ("a.rs", 90, "m::g", "sig", "ed25519", "ext:x::verify"))
+    tool = _sites(("a.rs", 11, "m::f", "sig", "ed25519", "ext:x::verify"), ("a.rs", 12, "m::f", "sig", "ed25519", "ext:x::verify"),
+                  ("a.rs", 70, "m::g", "sig", "ed25519", "ext:y::verify"), ("a.rs", 11, "m::f", "hash", "sha2-256", "ext:x::digest"))
+    v = [r["verdict"] for r in oracle.match(tool, ref)]
+    assert v == ["both", "tool only", "both", "tool only"]         # the third matches by function and callee, not by line
+
+
+def test_ratio_interval():
+    r = oracle.ratio(90, 100)
+    assert r["lo"] < r["p"] == 0.9 < r["hi"] <= 1
+    assert oracle.ratio(0, 0)["p"] is None
+
+
+def test_varint_and_descriptor():
+    assert rust._varint(bytes([0xAC, 0x02]), 0) == (300, 2)
+    assert java.n_args("(I[BLjava/lang/String;[[J)V") == 4
+
+
+@pytest.mark.parametrize("text,group,value", [
+    ("fix panic introduced in 1a2b3c4d", "sha", "1a2b3c4d"), ("Fix regression from #1234", "pr", "1234"),
+    ("fix bug introduced by https://github.com/o/r/pull/77", "pr", "77")])
+def test_stated_cause(text, group, value):
+    assert szz.STATED.search(text).group(group) == value
+
+
+def test_mention_is_no_stated_cause():
+    assert not szz.STATED.search("fix panic, see #1234")
+
+
+def test_nearest_anchor_keeps_ties():
+    succ = {"a": {"b", "x"}, "b": {"c"}, "x": {"c"}}
+    d = {"tx": inventory.distances(succ, {"b"}), "vm": inventory.distances(succ, {"x"}), "p2p": inventory.distances(succ, {"a"})}
+    assert inventory.nearest(d, "c") == "tx,vm"
+    assert inventory.nearest(d, "zzz") == ""
+
+
+def test_confirmation_needs_a_call_of_the_family():
+    class M:
+        c = type("C", (), {"lang": "go"})
+        text = ["+x"]
+        numstat = lambda self, sha: {"churn": {"a.go": 5}}
+        patch = lambda self, sha: {"a.go": "\n".join(["@@", *self.text])}
+    e, m = {"family": "sig", "commits": "1"}, M()
+    m.text = ["+// verify with secp256r1", "+const gas = secp256r1Gas"]
+    assert mining.Miner.api_lines(m, e) == 0
+    m.text = ["+\tok := secp256r1.Verify(hash, r, s)"]
+    assert mining.Miner.api_lines(m, e) == 1
+

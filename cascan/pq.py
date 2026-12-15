@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 from scipy import stats as st
 
-from . import agility, stats, validate
+from . import agility, stats
 from .config import OUT, ROOT
 
 FEATURES = ["log_sites", "H", "B", "log_leak"]        # B = 1 - A
@@ -27,18 +27,13 @@ PUBLIC_KEY_ROLES = ("tx", "cons", "p2p", "vm", "key")
 
 
 def events_table() -> pd.DataFrame:
-    """Events that the raters confirmed; before labelling, every mined event, flagged `unlabelled`."""
+    """Mined events whose patches call a catalogued operation or change a dependency (mining.py, step 5)."""
     frames = [pd.read_csv(f, keep_default_na=False) for f in sorted(glob.glob(str(OUT / "mining" / "*.events.csv"))) if
               open(f).read(2).strip()]
     if not frames:
         return pd.DataFrame()
     ev = pd.concat(frames, ignore_index=True)
-    gold = validate.gold("events", "is_migration")
-    if gold is None:
-        return ev.assign(selection="unlabelled")
-    ev["_k"] = ev["client"] + "|" + ev["key"] + "|" + ev["commits"].str.split().str[0]
-    yes = {k for k, v in gold.items() if v == "yes"}
-    return ev[ev["_k"].isin(yes)].drop(columns="_k").assign(selection="labelled")
+    return ev[ev["confirmed"].astype(str) == "True"].reset_index(drop=True)
 
 
 def _ols(X, y):
@@ -211,7 +206,7 @@ def run():
     fpath = OUT / "pre_event" / "features.csv"
     feats = pd.read_csv(fpath) if fpath.exists() else pd.DataFrame()
     model, data = fit_effort(ev, feats) if len(ev) else ({"note": "no events"}, pd.DataFrame())
-    model["selection"] = ev["selection"].iloc[0] if len(ev) else None
+    model["selection"] = "confirmed by patch"
     (d / "effort_model.json").write_text(json.dumps(model, indent=1))
     data.to_csv(d / "effort_data.csv", index=False)
     pred = predict(model, current_features(), ev)

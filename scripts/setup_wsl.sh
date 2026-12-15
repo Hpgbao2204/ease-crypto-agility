@@ -21,6 +21,7 @@ python3 -m venv .venv
 pip install -q --upgrade pip
 pip install -q -e . tabulate
 (cd frontends/gocg && go build -o gocg .)
+(cd frontends/gobreak && go build -o gobreak .)
 # build the benchmark and run it briefly: 9 schemes with a signing and a verification row each, plus the header
 (cd bench/pqbench && cargo build --release --features bls 2>&1 | tail -40) || true
 rows=$(bench/pqbench/target/release/pqbench 40 2>/dev/null | wc -l || true)

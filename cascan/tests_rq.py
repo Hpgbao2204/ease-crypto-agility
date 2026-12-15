@@ -12,7 +12,7 @@ from scipy import stats as st
 from . import stats
 from .agility import LAMBDAS
 from .config import OUT, ROOT
-from .validate import _csvs
+from .config import read_csvs as _csvs
 
 MIN_SITES = 3       # client-role cells with fewer sites are shown but not tested
 

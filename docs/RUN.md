@@ -25,12 +25,12 @@ rm -rf out
 bash scripts/run_all.sh
 ```
 
-Delete `out/` only before the first real run, since it also holds the raters' sheets later. Keep the terminal open, because
+Delete `out/` only before the first real run. Keep the terminal open, because
 WSL stops when its last session closes. Every step is timed; a failed step is logged and the run goes on. `pre` skips
 snapshots that are already done, so an interrupted run can be resumed with
 
 ```bash
-STAGES="pre pq tests sample report" bash scripts/run_all.sh
+STAGES="pre pq tests sensitivity report" bash scripts/run_all.sh
 ```
 
 Keep other heavy jobs off the machine during `bench`, and connect the laptop to power.
@@ -40,16 +40,11 @@ Keep other heavy jobs off the machine during `bench`, and connect the laptop to 
 1. `out/REPORT.md`.
 2. `out/logs/run-<timestamp>.log`, or at least `grep -n "FAILED\|WARNING" out/logs/run-*.log`.
 
-## 5. Labelling and the second, short run
+## 5. Comparison with compilers
 
-Two people follow `docs/LABELING.md`. Afterwards:
-
-```bash
-STAGES=labels bash scripts/run_all.sh
-```
-
-Precision, recall, agreement, and the final event set exist only after this step. Before it, RQ3 and RQ4 use all mined
-events and the report marks them as `unlabelled`.
+The full run does not repeat this step, because it needs the compilers of five languages and up to 10 GB of memory for the
+Rust index. Its result is stored in `results/oracle/` and copied into the report. `docs/VALIDATION.md` explains how to
+repeat it.
 
 ## 6. Outputs
 
@@ -66,9 +61,8 @@ events and the report marks them as `unlabelled`.
 | `out/pq/effort_model.json`, `delta_pq.csv` | association, effort model, predicted churn | RQ3, RQ4 |
 | `out/pq/blocks.csv`, `attesters.json`, `resources.csv` | block samples and resource model | RQ4 |
 | `out/bench/results.csv` | signing and verification times | RQ4 |
-| `out/validation/` | raters' sheets, keys, `evaluation.json` | RQ1-RQ3 |
-
-## 7. Optional baseline: CBOMkit
-
-If CBOMkit can scan a client, save its CycloneDX file as `data/cbom/<client>.json` (for example `besu.json`). `evaluate`
-then reports its precision and recall next to those of CAScan on the same labelled lines.
+| `results/oracle/` | comparison with compilers, stored in the repository | RQ1 |
+| `out/breaktest/` | what the Go type checker rejects without an algorithm | RQ2 |
+| `out/sensitivity/` | influence of role anchors and wire identifiers | RQ2 |
+| `out/mining/<client>.coverage.csv` | mandatory specifications with and without an event | RQ3 |
+| `out/oracle/szz.json` | accuracy of the defect tracing | RQ3 |

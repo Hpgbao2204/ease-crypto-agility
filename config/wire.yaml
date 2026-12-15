@@ -1,9 +1,8 @@
 # Wire identifier iota per client and role: does the artifact of the role (signature, public key, handshake message,
 # encrypted key file) carry an algorithm identifier, and is its acceptance gated by a fork height or a protocol version,
 # or negotiated between peers? Values are read from the specification, not from the code.
-# status: proposed = entered by one author; confirmed = both raters agree (set by hand after labelling, see docs/LABELING.md).
+# Every entry names its source. sensitivity.py flips each value in turn and reports how far the results of RQ2 move.
 # Digest sites (family hash) have iota = false except in role vm, where a fork-gated address or opcode names the algorithm.
-status: proposed
 wire:
   go-ethereum: &evm_el
     tx:   {iota: false, why: "EIP-2718 type byte names the transaction format; secp256k1 recovery is implied", source: "EIP-2718"}

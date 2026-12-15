@@ -10,7 +10,7 @@ set of these algorithms.
    functions in crypto paths. A call from outside into a provider function whose name denotes an operation of one of
    the provider's algorithm families is a site with omega = 1. Calls inside providers are implementation, not sites.
 3. Role attribution rho(s): roles of the nearest anchors (minimal call distance; ties kept). Sites that no anchor
-   reaches stay unattributed and form their own stratum in the validation sample.
+   reaches stay unattributed.
 """
 from __future__ import annotations
 
@@ -39,6 +39,26 @@ DISTINCT = re.compile(r"^(sign_(message|ecdsa\w*|schnorr\w*|prehash\w*|secure|di
                       r"hash_slow)$")
 KEYISH = re.compile(r"(key|keys|keypair|pair|signer|sig|signature|signatures|signature_set|pk|sk|vk|pubkey|privkey|secret)"
                     r"(_?\d+)?(\.\d+)?(\(\))?\??$", re.I)
+
+
+def distances(succ: dict, seeds) -> dict:
+    """Call distance of every function that the seeds reach."""
+    d = {n: 0 for n in seeds}
+    dq = deque(d)
+    while dq:
+        x = dq.popleft()
+        for y in succ.get(x, ()):
+            if y not in d:
+                d[y] = d[x] + 1
+                dq.append(y)
+    return d
+
+
+def nearest(dist: dict, fn: str) -> str:
+    """Roles whose anchors are nearest to `fn`, comma-separated; '' if no anchor reaches it."""
+    ds = {r: dist[r][fn] for r in K.ROLES if fn in dist.get(r, ())}
+    m = min(ds.values(), default=None)
+    return ",".join(r for r in K.ROLES if r in ds and ds[r] == m)
 
 
 def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str, keep=lambda p: True,
@@ -137,25 +157,7 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
                     break
 
     # role attribution by nearest anchor
-    dist = {}
-    for r in K.ROLES:
-        seeds = [n for n in nodes if r in anchored(n)]
-        d = {n: 0 for n in seeds}
-        dq = deque(seeds)
-        while dq:
-            x = dq.popleft()
-            for y in succ.get(x, ()):
-                if y not in d:
-                    d[y] = d[x] + 1
-                    dq.append(y)
-        dist[r] = d
-
-    def attribute(fn):
-        ds = {r: dist[r][fn] for r in K.ROLES if fn in dist[r]}
-        if not ds:
-            return ""
-        m = min(ds.values())
-        return ",".join(r for r in K.ROLES if ds.get(r) == m)
+    dist = {r: distances(succ, [n for n in nodes if r in anchored(n)]) for r in K.ROLES}
 
     df = pd.DataFrame(rows, columns=["fn", "api", "alg", "op", "file", "line", "dyn", "iface", "omega"])
     df = df[df["file"].map(lambda p: bool(p) and ":" not in p and not p.startswith("/") and keep(p))]
@@ -170,7 +172,7 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
             abstract=("alg", lambda s: any(a.endswith("-abstract") for a in s)),
             iface=("iface", "max"), omega=("omega", "max"), n_targets=("api", "nunique"))
         df = df.sort_values("family", key=lambda s: s.map(rank)).sort_values(["file", "line"], kind="stable")
-        df["roles"] = df["fn"].map(attribute)
+        df["roles"] = df["fn"].map(lambda f: nearest(dist, f))
         df["module"] = df["file"].map(lambda p: p.rsplit("/", 1)[0] if "/" in p else ".")
         df["qv"] = df["alg"].map(lambda s: any(cat.algorithms[a]["qv"] for a in s.split("|")))
     df.insert(0, "client", client)

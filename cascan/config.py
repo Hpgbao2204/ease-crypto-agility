@@ -1,11 +1,13 @@
 """Loading of the subject configuration and of the local data layout."""
 from __future__ import annotations
 
+import glob
 import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,6 +51,13 @@ class Config:
             if c.id == cid:
                 return c
         raise KeyError(cid)
+
+
+def read_csvs(pattern: str):
+    """All per-client tables under out/ that match, without the files of older releases and pre-event snapshots."""
+    fs = [pd.read_csv(f, keep_default_na=False) for f in sorted(glob.glob(str(OUT / pattern))) if "@" not in f and open(f).read(2).strip()]
+    fs = [f for f in fs if len(f)]
+    return pd.concat(fs, ignore_index=True) if fs else pd.DataFrame()
 
 
 def load(path: Path | None = None) -> Config:

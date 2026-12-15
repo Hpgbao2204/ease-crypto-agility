@@ -20,10 +20,14 @@ def calls(root: Path, build: Path, tools: Path, project: str, prefix: str, log):
     r = run("build", "-c", "Release", "-o", str(reader), cwd=SRC)
     if r.returncode:
         raise RuntimeError("ilcalls: " + r.stdout[-600:])
+    sdk = root / "global.json"
+    older = ["-p:LangVersion=13"] if "@" in root.name else []      # an older release pins an older SDK and language version
+    if older and sdk.exists():
+        sdk.unlink()
     out = build / "client"
     if not (out / "done").exists():
         r = run("build", project, "-c", "Debug", "--artifacts-path", str(out), "-p:TreatWarningsAsErrors=false", "-p:DebugType=portable",
-                "-p:DeterministicSourcePaths=false", cwd=root)
+                "-p:DeterministicSourcePaths=false", *older, cwd=root)
         log(r.stdout[-1500:])
         if r.returncode:
             raise RuntimeError("client build: " + r.stdout[-600:])

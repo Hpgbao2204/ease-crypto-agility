@@ -1,5 +1,5 @@
 """Statistical tests used in the evaluation: Kruskal-Wallis, Dunn with Holm correction, Cliff's delta, Kendall's W,
-Cohen's kappa, and bootstrap intervals that resample whole clients (events and sites of one client are not independent)."""
+and bootstrap intervals that resample whole clients (events and sites of one client are not independent)."""
 from __future__ import annotations
 
 from itertools import combinations
@@ -56,15 +56,6 @@ def kendalls_w(m) -> float:
     ties = sum((c ** 3 - c).sum() for c in (np.unique(r[:, j], return_counts=True)[1].astype(float) for j in range(k)))
     den = k ** 2 * (n ** 3 - n) - k * ties
     return float(12 * s / den) if den else float("nan")
-
-
-def kappa(a, b) -> float:
-    a, b = list(a), list(b)
-    if not a:
-        return float("nan")
-    po = np.mean([x == y for x, y in zip(a, b)])
-    pe = sum((a.count(k) / len(a)) * (b.count(k) / len(b)) for k in set(a) | set(b))
-    return float((po - pe) / (1 - pe)) if pe < 1 else 1.0
 
 
 def partial_spearman(x, y, z) -> float:

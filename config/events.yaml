@@ -2,24 +2,26 @@
 #
 # specs: changes that a public specification defines. For every listed client, the commits whose subject matches
 # `match` (and, for merge commits, the commits of the merged branch) form one event. An event exists only if git
-# history contains such commits; raters then confirm or reject it. `family` and `role` say which sites of the
+# history contains such commits and their patches call a catalogued operation of the family or change a dependency.
+# `must: true`: the specification is active on the network that every listed client runs, so each client needs an event;
+# the share of these pairs that the mining finds is its recall (RQ3). `family` and `role` say which sites of the
 # pre-event snapshot describe the code that had to change. `kind`: add | replace.
 # libraries: names of cryptographic dependencies. A commit that changes the set of libraries a client depends on
 # (the name appears in no manifest before, or in none after) starts a library event; a version bump does not.
 el: &el [go-ethereum, nethermind, besu, reth]
 cl: &cl [prysm, lighthouse, teku]
 specs:
-  - {id: eip-2537,  family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?2537|bls12[-_ ]?381.*precompile|precompile.*bls12|bls precompile'}
-  - {id: p256,      family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?7951|rip-?7212|secp256r1|p256_?verify|p-?256.*precompile'}
-  - {id: eip-4844,  family: sig,  role: tx,   kind: add, clients: *el, match: 'kzg|eip-?4844|\bblob (tx|transaction|proof|commitment|sidecar)'}
-  - {id: eip-7594,  family: sig,  role: cons, kind: add, clients: [go-ethereum, nethermind, besu, reth, prysm, lighthouse, teku], match: 'eip-?7594|peerdas|cell[- ]?proof|data column'}
-  - {id: eip-152,   family: hash, role: vm,   kind: add, clients: *el, match: 'eip-?152\b|blake2[bf]f?.*precompile|precompile.*blake2|blake2 ?f'}
-  - {id: eip-196,   family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?19[67]\b|eip-?1108|(bn256|bn254|alt_?bn128).*(precompile|pairing)|(precompile|pairing).*(bn256|bn254|alt_?bn128)'}
-  - {id: cl-kzg,    family: sig,  role: cons, kind: add, clients: *cl, match: 'kzg|trusted setup'}
+  - {id: eip-2537, must: true,  family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?2537|bls12[-_ ]?381.*precompile|precompile.*bls12|bls precompile'}
+  - {id: p256, must: true,      family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?7951|rip-?7212|secp256r1|p256_?verify|p-?256.*precompile'}
+  - {id: eip-4844, must: true,  family: sig,  role: tx,   kind: add, clients: *el, match: 'kzg|eip-?4844|\bblob (tx|transaction|proof|commitment|sidecar)'}
+  - {id: eip-7594, must: true,  family: sig,  role: cons, kind: add, clients: [go-ethereum, nethermind, besu, reth, prysm, lighthouse, teku], match: 'eip-?7594|peerdas|cell[- ]?proof|data column'}
+  - {id: eip-152, must: true,   family: hash, role: vm,   kind: add, clients: *el, match: 'eip-?152\b|blake2[bf]f?.*precompile|precompile.*blake2|blake2 ?f'}
+  - {id: eip-196, must: true,   family: sig,  role: vm,   kind: add, clients: *el, match: 'eip-?19[67]\b|eip-?1108|(bn256|bn254|alt_?bn128).*(precompile|pairing)|(precompile|pairing).*(bn256|bn254|alt_?bn128)'}
+  - {id: cl-kzg, must: true,    family: sig,  role: cons, kind: add, clients: *cl, match: 'kzg|trusted setup'}
   - {id: cl-blst,   family: sig,  role: cons, kind: replace, clients: *cl, match: '\bblst\b|herumi|\bmilagro\b|\bmikuli\b'}
   - {id: eip-2335,  family: kdf,  role: key,  kind: add, clients: *cl, match: 'eip-?2335|(bls|encrypted|validator).*keystore|keystore.*(decrypt|encrypt|scrypt|pbkdf2)'}
-  - {id: bip-340,   family: sig,  role: tx,   kind: add, clients: [bitcoin], match: 'bip-?34[012]|taproot|tapscript|schnorr'}
-  - {id: bip-324,   family: kem,  role: p2p,  kind: add, clients: [bitcoin], match: 'bip-?324|v2 ?transport|v2 p2p|ellswift'}
+  - {id: bip-340, must: true,   family: sig,  role: tx,   kind: add, clients: [bitcoin], match: 'bip-?34[012]|taproot|tapscript|schnorr'}
+  - {id: bip-324, must: true,   family: kem,  role: p2p,  kind: add, clients: [bitcoin], match: 'bip-?324|v2 ?transport|v2 p2p|ellswift'}
   - {id: bip-327,   family: sig,  role: key,  kind: add, clients: [bitcoin], match: 'bip-?327|musig'}
   - {id: libsecp,   family: sig,  role: tx,   kind: replace, clients: [bitcoin], match: 'openssl|libsecp256k1.*(valid|verif|sign|switch|use)|(switch|use).*libsecp256k1'}
   - {id: simd-0075, family: sig,  role: vm,   kind: add, clients: [agave], match: 'secp256r1|simd-?0*75'}

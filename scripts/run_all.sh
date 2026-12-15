@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Full pipeline (RQ1-RQ4). Run from WSL:  bash scripts/run_all.sh
-# Optional:  STAGES="analyze mine" bash scripts/run_all.sh     (subset of: fetch subjects analyze mine bench blocks pre pq tests sample report)
+# Optional:  STAGES="analyze mine" bash scripts/run_all.sh     (subset of: fetch subjects analyze breaktest mine szz bench blocks pre pq tests sensitivity report)
 #            CLIENTS="cometbft reth" bash scripts/run_all.sh   (subset of clients for analyze/mine)
-#            STAGES=labels bash scripts/run_all.sh          (after labelling: evaluate, pq, tests, report)
 #            GITHUB_TOKEN=...                                  (raises GitHub API limits for `subjects`)
 # Never stops on a failed step: every step is timed, its peak memory recorded, and its status written to out/.
 set -uo pipefail
@@ -16,8 +15,7 @@ if [ -z "${GITHUB_TOKEN:-}" ] && [ -f .env ]; then
   GITHUB_TOKEN=$(sed -n 's/^[[:space:]]*GITHUB_TOKEN=//p' .env | head -1 | tr -d '\r"'"'"' ')
   export GITHUB_TOKEN
 fi
-STAGES=${STAGES:-"fetch subjects analyze mine bench blocks pre pq tests sample report"}
-[ "$STAGES" = labels ] && STAGES="evaluate pq tests report"
+STAGES=${STAGES:-"fetch subjects analyze breaktest mine szz bench blocks pre pq tests sensitivity report"}
 CLIENTS=${CLIENTS:-$(python3 -c "import yaml;print(' '.join(c['id'] for c in yaml.safe_load(open('config/clients.yaml'))['clients']))")}
 mkdir -p out/logs out/bench
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -51,9 +49,11 @@ has subjects && step subjects python3 -m cascan subjects
 if has analyze; then
   for c in $CLIENTS; do step "analyze:$c" python3 -m cascan analyze "$c" --cgo; done
 fi
+has breaktest && step breaktest python3 -m cascan breaktest
 if has mine; then
   for c in $CLIENTS; do step "mine:$c" python3 -m cascan mine "$c"; done
 fi
+has szz      && step szz python3 -m cascan szz
 if has bench; then
   step bench:build bash -c "cd bench/pqbench && cargo build --release --features bls 2>&1 | tail -40"
   if [ -x bench/pqbench/target/release/pqbench ]; then
@@ -62,9 +62,8 @@ if has bench; then
 fi
 has blocks   && step blocks python3 -m cascan blocks
 has pre      && step pre-event python3 -m cascan pre-event --cgo
-has evaluate && step evaluate python3 -m cascan evaluate
 has pq       && step pq python3 -m cascan pq
 has tests    && step tests python3 -m cascan tests
-has sample   && step sample python3 -m cascan sample
+has sensitivity && step sensitivity python3 -m cascan sensitivity
 has report   && step report python3 -m cascan report
 echo "Done. Send back: out/REPORT.md and $LOG"

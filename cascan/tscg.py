@@ -12,7 +12,7 @@ function table with signatures. Resolution is name based:
 * When the receiver type stays unknown, internal candidates are marked ``guess``; they support role reachability only.
   Library candidates are marked ``guess`` too, and the inventory decides whether the evidence is unambiguous.
 
-The precision and recall of this approximation are measured against manual labels per language (RQ1).
+The precision and recall of this approximation are measured against the calls that the compilers record (RQ1, oracle.py).
 """
 from __future__ import annotations
 

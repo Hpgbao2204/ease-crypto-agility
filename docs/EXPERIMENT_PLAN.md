@@ -15,10 +15,9 @@ Definitions as implemented. The paper uses the same ones; change both together.
 - **Front-ends.** Go: type-checked SSA with a VTA call graph. Rust, Java, C#, C++: tree-sitter with imports, declared
   receiver types, enum pattern bindings, and the subtype relation.
 - **Spread.** Entropy `H` over modules, normalised by `log |M_c|`; `Lambda` counts functions that leak the algorithm.
-- **Validation.** Two blinded raters label source lines drawn from strata per language (tool with role, tool without
-  role, strong call name, weak call name, token only). Weighted precision, recall, and F1 for CAScan, a token grep, and a
-  call grep on the same frame. Three complete files per language check the frame. Lines inspected during development
-  (`config/dev_sites.csv`) are excluded.
+- **Validation.** The reference is the set of calls that the compiler of each language records. It passes through the same
+  inventory code as the calls of the front end, so differences are front-end errors. Precision and recall come from the
+  last stable releases of 2024, on which the frozen tool ran once. Details and limits: `docs/VALIDATION.md`.
 
 ## RQ2: how agile are the clients?
 
@@ -33,7 +32,11 @@ Attributes are read from the binding context of a site, that is the calling func
 | omega, ownership | the callee is defined in the client |
 
 Levels L0 to L4 follow from the attributes. `A(c, r) = lambda (1 - h) + (1 - lambda) mean(level) / 4`, where `h` is the
-share of sites at L0 or L1; lambda = 0.5, with 0, 0.25, 0.75, and 1 as sensitivity. Raters label all attributes.
+share of sites at L0 or L1; lambda = 0.5, with 0, 0.25, 0.75, and 1 as sensitivity.
+
+- **Validation.** `breaktest` deletes the declarations of one algorithm at a time and lets the Go type checker report what no
+  longer compiles; sites at L0 and L1 should break, the others should survive. `sensitivity` drops every anchor pattern
+  and flips every wire identifier in turn and reports how far the scores move.
 
 ## RQ3: what did past migrations cost?
 
@@ -48,7 +51,10 @@ share of sites at L0 or L1; lambda = 0.5, with 0, 0.25, 0.75, and 1 as sensitivi
   modules cannot be loaded and count as failed.
 - **Association.** Spearman's rho of `1 - A` on the pre-event snapshot with effort, raw and partial given the number of
   sites, with a bootstrap that resamples clients and Holm's correction.
-- **Validation.** Both raters confirm events, judge commits that the miner left out, and check traced defects.
+- **Confirmation.** An event counts if its patches change a cryptographic dependency or a source line that calls an
+  operation of the algorithm family.
+- **Validation.** Recall of the mining: share of pairs of a client and a specification with `must: true` that have an event.
+  Accuracy of the defect tracing: fixes whose commit message names the causing commit or pull request.
 
 ## RQ4: what would a post-quantum migration cost?
 

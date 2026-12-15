@@ -12,7 +12,9 @@
    because a commit may also carry unrelated work; Delta_all counts every source file and serves the sensitivity check.
 4. Aftermath within W days: SZZ defects B_W (fixing commits whose removed lines blame to a commit of the event) and
    reverts R. `window_complete` is false if the pinned release is younger than the end of the window.
-5. Recall sample: commits that mention an algorithm but belong to no event, drawn at random; raters mark missed ones.
+5. Confirmation. An event is kept only if its patches change a dependency or at least one source line that calls an
+   operation of the event's algorithm family (`api_lines`); a commit that merely mentions an algorithm is no migration.
+   `coverage` reports which clients have an event for a specification that their network made mandatory.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from . import catalog as K
 from . import loc, repos
 from .config import DATA, OUT, ROOT, Client, Config
 
@@ -36,8 +39,6 @@ MANIFESTS = ["go.mod", "*/go.mod", "Cargo.toml", "*/Cargo.toml", "*.gradle", "*.
 FIX = re.compile(r"\b(fix|fixes|fixed|bug|crash|panic|regression|incorrect|wrong|broken|consensus failure|cve)\b", re.I)
 REVERT = re.compile(r"^revert\b|\breverts? (commit )?[0-9a-f]{7,40}", re.I)
 PR = re.compile(r"\(#(\d+)\)|pull request #(\d+)|^merge \S*#(\d+)|\bPR #?(\d+)", re.I)
-MENTION = re.compile(r"schnorr|taproot|secp256|ecdsa|ed25519|sr25519|\bbls\b|bls12|blst|bn25[46]|bn128|\bkzg\b|ecies|\bnoise\b|"
-                     r"keccak|sha-?3|blake[23]|poseidon|scrypt|keystore|post-?quantum|ml-?dsa|falcon|webauthn|passkey", re.I)
 TOKENS = {
     "sig": re.compile(r"schnorr|taproot|secp256|ecdsa|ecrecover|ed25519|sr25519|\bbls|bls12|blst|bn25[46]|bn128|kzg|p256|signature|"
                       r"pub_?key|priv(ate)?_?key|signer|multisig|passkey|webauthn|zklogin|keyless", re.I),
@@ -259,6 +260,22 @@ class Miner:
                     out.append(e)
         return out
 
+    def api_lines(self, e: dict) -> int:
+        """Added or removed source lines that call an operation of the event's algorithm family."""
+        n, tokens = 0, TOKENS[e["family"]]
+        families = ("sig",) if e["family"] == "sig" else ("kem", "sym") if e["family"] == "kem" else (e["family"],)
+        for sha in e["commits"].split():
+            churn = self.numstat(sha)["churn"]
+            for f, text in self.patch(sha).items():
+                if Path(f).name == "Cargo.toml" or Path(f).name == "go.mod":       # a new or dropped crypto dependency by its name
+                    n += any(line[:1] in "+-" and tokens.search(" ".join(dep_names(line[1:]))) for line in text.splitlines()[1:])
+                if f not in churn or not tokens.search(text):
+                    continue
+                for line in text.splitlines()[1:]:
+                    if not COSMETIC.match(line[1:]):
+                        n += any(K.operation(x, fam, self.c.lang) for x in re.findall(r"(\w+)\s*(?:::<[^>]*>)?\(", line) for fam in families)
+        return n
+
     def origins(self, sha: str, files: tuple = (), stop: frozenset = frozenset()) -> set[str]:
         """SZZ: commits (10 digits) that last changed the source lines which `sha` removes; ends early at a hit in `stop`."""
         cur, at, ranges, found = None, 0, defaultdict(list), set()
@@ -298,7 +315,7 @@ class Miner:
                 "window_complete": bool(until <= self.head), "fix_commits": " ".join(sorted(defects))}
 
 
-def run(c: Client, cfg: Config, seed: int = 20270615, n_recall: int = 12, szz: bool = True):
+def run(c: Client, cfg: Config, szz: bool = True):
     m = Miner(c, cfg)
     events = m.spec_events()
     taken = {s: e for e in events for s in e["commits"].split()}
@@ -306,18 +323,18 @@ def run(c: Client, cfg: Config, seed: int = 20270615, n_recall: int = 12, szz: b
     events.sort(key=lambda e: (e["first"], e["key"]))
     for i, e in enumerate(events):
         e["event_id"] = f"{c.id}-{i:03d}"
+        e["api_lines"] = m.api_lines(e)
+        e["confirmed"] = bool(e["api_lines"] or e["a_plus"] or e["a_minus"])
         if szz:
             e.update(m.aftermath(e))
-        e["label"] = ""
     ev = pd.DataFrame(events)
     if len(ev):
         ev.insert(0, "event_id", ev.pop("event_id"))
     d = OUT / "mining"
     d.mkdir(parents=True, exist_ok=True)
     ev.to_csv(d / f"{c.id}.events.csv", index=False)
-    inside = {s for e in events for s in e["commits"].split()}
-    rest = pd.DataFrame([{"client": c.id, "sha": x["sha"], "date": x["date"], "subject": x["subject"], "label": ""}
-                         for x in m.plain if MENTION.search(x["subject"]) and x["sha"] not in inside and not m.noise.search(x["subject"])])
-    if len(rest):
-        rest.sample(min(n_recall, len(rest)), random_state=seed).to_csv(d / f"{c.id}.recall.csv", index=False)
-    return ev, len(rest)
+    found = {e["key"] for e in events if e["origin"] == "spec" and e["confirmed"]}
+    cov = pd.DataFrame([{"client": c.id, "spec": s["id"], "found": s["id"] in found} for s in m.specs if s.get("must")],
+                       columns=["client", "spec", "found"])
+    cov.to_csv(d / f"{c.id}.coverage.csv", index=False)
+    return ev, cov

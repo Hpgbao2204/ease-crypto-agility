@@ -28,7 +28,7 @@ def callgraph(c: Client, cfg: Config, root: Path, cid: str, cgo: bool = False) -
     if c.lang == "go":
         prefix = go_module_path(root)
         args = [str(GOCG), "-dir", str(root), "-prefix", prefix, "-functions", str(fns)]
-        if cgo and shutil.which("gcc"):
+        if cgo and (shutil.which("gcc") or os.environ.get("CC")):
             args.append("-cgo")
         with open(edges, "w") as eo, open(log, "w") as lo:
             r = subprocess.run(args, stdout=eo, stderr=lo, timeout=6 * 3600)

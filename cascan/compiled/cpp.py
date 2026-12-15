@@ -60,7 +60,13 @@ def calls(root: Path, build: Path, tools: Path, files: list[str], fns: list[dict
     filt = str(bins[0] / f"llvm-cxxfilt{ext}") if bins else "llvm-cxxfilt"
     dump = str(bins[0] / f"llvm-objdump{ext}") if bins else "llvm-objdump"
     (build / "inc").mkdir(parents=True, exist_ok=True)
-    (build / "inc" / "bitcoin-build-config.h").write_text(CONFIG.replace("{posix}", "0" if os.name == "nt" else "1"))
+    (build / "inc" / "config").mkdir(exist_ok=True)
+    for name in ("bitcoin-build-config.h", "config/bitcoin-config.h"):       # the second name is that of releases before v28
+        text = CONFIG.replace("{posix}", "0" if os.name == "nt" else "1")
+        if name.startswith("config/"):
+            text = text.replace("CLIENT_NAME", "PACKAGE_NAME").replace("CLIENT_URL", "PACKAGE_URL").replace("CLIENT_BUGREPORT", "PACKAGE_BUGREPORT") \
+                .replace("CLIENT_VERSION_STRING", "PACKAGE_VERSION")
+        (build / "inc" / name).write_text(text)
     inc = [str(build / "inc")] + [str(root / i) for i in INCLUDE] + [str(p) for p in (tools / "src").glob("boost_*")]
     inc += [str(p / "include") for p in (tools / "src").glob("libevent-*")] + [str(p / "WIN32-Code/nmake") for p in (tools / "src").glob("libevent-*")
                                                                              if os.name == "nt"]
@@ -69,7 +75,7 @@ def calls(root: Path, build: Path, tools: Path, files: list[str], fns: list[dict
     def one(rel: str):
         obj = build / (rel.replace("/", "_") + ".o")
         if not obj.exists():
-            r = subprocess.run([cxx, "-std=c++20", "-O0", "-g", "-w", "-c", *win, *(f"-I{i}" for i in inc), str(root / rel), "-o", str(obj)],
+            r = subprocess.run([cxx, "-std=c++20", "-O0", "-g", "-w", "-c", "-DHAVE_CONFIG_H", "-include", "atomic", *win, *(f"-I{i}" for i in inc), str(root / rel), "-o", str(obj)],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode:
                 err = next((x for x in r.stderr.splitlines() if "error:" in x), "")

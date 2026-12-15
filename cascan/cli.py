@@ -9,8 +9,10 @@ Commands (in pipeline order):
   blocks      block samples from public endpoints                                   (RQ4)
   pq          association, effort model, and resource model                         (RQ3, RQ4)
   tests       statistical tests on spread and agility                               (RQ1, RQ2)
-  sample      blinded sheets for the two raters (never overwrites existing sheets)  (RQ1-RQ3)
-  evaluate    precision, recall, agreement from the labelled sheets                 (RQ1-RQ3)
+  oracle      inventory against the calls recorded by the compilers, catalog completeness   (RQ1)
+  breaktest   levels against what the Go type checker rejects without an algorithm  (RQ2)
+  sensitivity role anchors dropped and wire identifiers flipped in turn             (RQ2)
+  szz         defect tracing against commits whose authors name the cause           (RQ3)
   report      write out/REPORT.md
 """
 from __future__ import annotations
@@ -57,7 +59,7 @@ def main(argv=None):
             stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(prog="cascan", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("fetch", "subjects", "analyze", "mine"):
+    for name in ("fetch", "subjects", "analyze", "mine", "oracle", "breaktest", "szz"):
         p = sub.add_parser(name)
         p.add_argument("clients", nargs="*")
         if name == "fetch":
@@ -72,10 +74,8 @@ def main(argv=None):
     p = sub.add_parser("blocks")
     p.add_argument("--n", type=int, default=None)
     p.add_argument("--days", type=int, default=30)
-    for name in ("pq", "tests", "evaluate", "report"):
+    for name in ("pq", "tests", "sensitivity", "report"):
         sub.add_parser(name)
-    p = sub.add_parser("sample")
-    p.add_argument("--force", action="store_true", help="overwrite existing sheets, labels included")
     a = ap.parse_args(argv)
     cfg = config.load()
 
@@ -100,8 +100,9 @@ def main(argv=None):
     elif a.cmd == "mine":
         from . import mining
         def one(c):
-            ev, rest = mining.run(c, cfg)
-            return {"events": len(ev), "spec": int((ev["origin"] == "spec").sum()) if len(ev) else 0, "unmatched_mentions": rest}
+            ev, cov = mining.run(c, cfg)
+            return {"events": len(ev), "spec": int((ev["origin"] == "spec").sum()) if len(ev) else 0, "confirmed": int(ev["confirmed"].sum()) if len(ev) else 0,
+                    "mandatory_specs": len(cov), "mandatory_found": int(cov["found"].sum())}
         _each("mine", _sel(cfg, a.clients), one)
     elif a.cmd == "pre-event":
         from . import pre
@@ -123,12 +124,12 @@ def main(argv=None):
     elif a.cmd == "tests":
         from . import tests_rq
         print(json.dumps(tests_rq.run(), indent=1)[:4000])
-    elif a.cmd == "sample":
-        from . import validate
-        print("\n".join(validate.sample(cfg, force=a.force)))
-    elif a.cmd == "evaluate":
-        from . import validate
-        print(json.dumps(validate.evaluate(cfg), indent=1))
+    elif a.cmd in ("oracle", "breaktest", "szz"):
+        from . import breaktest, oracle, szz
+        print(json.dumps({"oracle": oracle, "breaktest": breaktest, "szz": szz}[a.cmd].run(cfg, a.clients), indent=1))
+    elif a.cmd == "sensitivity":
+        from . import sensitivity
+        print(json.dumps(sensitivity.run(cfg), indent=1))
     elif a.cmd == "report":
         from . import report
         print(report.write())
