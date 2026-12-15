@@ -33,6 +33,8 @@ algorithms:
   slh-dsa:         {family: sig, qv: false}
   fn-dsa:          {family: sig, qv: false}
   ml-kem:          {family: kem, qv: false}
+  ecdh-secp256k1:  {family: kem, qv: true}
+  poseidon:        {family: hash, qv: false}
 
 go:
   # secp256k1 (go-ethereum, Prysm execution bits, cosmos, cometbft)
@@ -99,6 +101,100 @@ go:
   - {p: 'github\.com/cloudflare/circl/sign/mldsa', a: ml-dsa}
   - {p: 'github\.com/cloudflare/circl/sign/slhdsa', a: slh-dsa}
 
+# Non-Go languages: names are 'ext:'-stripped import paths (Rust 'a::b::C::f', Java 'a.b.C.f', C# 'Ns.C.f',
+# C++ 'ns::f' or '<include>.method'). '(?:.*[.:/])?' lets a bare class name match without an import.
+rust:
+  - {p: '(?:.*::)?schnorr(?:kel)?::.*(?:sign|verify)', a: schnorr-bip340}
+  - {p: 'schnorrkel::', a: sr25519}
+  - {p: 'sp_core::sr25519|sp_io::crypto::sr25519', a: sr25519}
+  - {p: 'secp256k1::schnorr|secp256k1::(Keypair|XOnlyPublicKey)|k256::schnorr', a: schnorr-bip340}
+  - {p: 'k256::|secp256k1::|libsecp256k1::|sp_core::ecdsa|sp_io::crypto::secp256k1|alloy_primitives::(Signature|PrimitiveSignature)|alloy_signer|alloy_consensus::.*(recover|sign)|reth_primitives_traits::crypto|fastcrypto::secp256k1|aptos_crypto::secp256k1|solana_secp256k1', a: ecdsa-secp256k1}
+  - {p: 'p256::|fastcrypto::secp256r1|aptos_crypto::secp256r1|solana_secp256r1|ring::signature::ECDSA_P256', a: ecdsa-p256}
+  - {p: 'ed25519_dalek::|ed25519_consensus::|ed25519::|sp_core::ed25519|sp_io::crypto::ed25519|fastcrypto::ed25519|aptos_crypto::(multi_)?ed25519|solana_ed25519|solana_signature::|solana_keypair::|solana_signer::|solana_sdk::signature|ring::signature::ED25519', a: ed25519}
+  - {p: 'blst::|bls12_381::|ark_bls12_381::|bls::|fastcrypto::bls12381|aptos_crypto::bls12381|sp_core::bls|solana_bls', a: bls12-381}
+  - {p: 'ark_bn254::|substrate_bn::|bn::|solana_bn254|alt_bn128', a: bn254}
+  - {p: 'c_kzg::|rust_eth_kzg::|kzg::|alloy_eips::eip4844::.*(verify|kzg)|solana_kzg', a: kzg}
+  - {p: 'x25519_dalek::|curve25519_dalek::.*x25519', a: x25519}
+  - {p: 'libp2p::noise|libp2p_noise::|snow::|litep2p::crypto::noise', a: noise}
+  - {p: 'reth_ecies::|ecies::|discv5::.*ecdh', a: ecies-secp256k1}
+  - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256)|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|sp_core::hashing::keccak|sp_io::hashing::keccak', a: keccak256}
+  - {p: 'sha2::(Sha256|Digest)|ethereum_hashing::|ring::digest::SHA256|fastcrypto::hash::Sha256|solana_sha256_hasher|solana_hash::|sp_core::hashing::sha2|sp_io::hashing::sha2|aptos_crypto::hash', a: sha256}
+  - {p: 'sha2::Sha512', a: sha512}
+  - {p: 'ripemd::', a: ripemd160}
+  - {p: 'blake2(b_simd|s_simd)?::|sp_core::hashing::(blake2|twox)|sp_io::hashing::blake2|fastcrypto::hash::Blake2b256', a: blake2}
+  - {p: 'blake3::|solana_blake3_hasher', a: blake3}
+  - {p: 'light_poseidon::|solana_poseidon|poseidon', a: poseidon}
+  - {p: 'scrypt::', a: scrypt}
+  - {p: 'pbkdf2::', a: pbkdf2}
+  - {p: 'hkdf::', a: hkdf}
+  - {p: 'aes::|aes_gcm::|ctr::', a: aes}
+  - {p: 'chacha20poly1305::', a: chacha20poly1305}
+  - {p: 'rand::rngs::OsRng|rand_core::OsRng|getrandom::|rand::thread_rng|rand::rng', a: csprng}
+  - {p: 'ml_dsa::|pqcrypto_dilithium|fips204', a: ml-dsa}
+  - {p: 'slh_dsa::|pqcrypto_sphincsplus|fips205', a: slh-dsa}
+  - {p: 'fn_dsa::|falcon|pqcrypto_falcon', a: fn-dsa}
+  - {p: 'ml_kem::|pqcrypto_kyber|fips203', a: ml-kem}
+
+java:
+  - {p: '(?:.*\.)?(SECP256K1|SECP256K1Signature|SignatureAlgorithm|SignatureAlgorithmFactory|AbstractSECP256)\.', a: ecdsa-secp256k1}
+  - {p: '(?:.*\.)?SECP256R1\.', a: ecdsa-p256}
+  - {p: 'org\.hyperledger\.besu\.nativelib\.secp256k1|org\.web3j\.crypto\.(Sign|ECKeyPair)|org\.apache\.tuweni\.crypto\.SECP256K1', a: ecdsa-secp256k1}
+  - {p: 'org\.hyperledger\.besu\.nativelib\.secp256r1', a: ecdsa-p256}
+  - {p: '(?:.*\.)?(BLS|BLSSignature|BLSPublicKey|BLSSecretKey|BLSKeyPair|BlstLoader|BlsArithmetic)\.|supranational\.blst|tech\.pegasys\.teku\.bls|org\.hyperledger\.besu\.nativelib\.gnark.*Bls|LibGnarkEIP2537', a: bls12-381}
+  - {p: '(?:.*\.)?(AltBN128|LibGnarkEIP196|AltBn128)', a: bn254}
+  - {p: '(?:.*\.)?(KZG|CKZG4844|KzgPointEval|LibCKZG)', a: kzg}
+  - {p: 'io\.libp2p\.security\.noise|(?:.*\.)?NoiseXXSecureChannel', a: noise}
+  - {p: '(?:.*\.)?(ECIESHandshaker|ECIESEncryptionEngine|EciesHandshake)', a: ecies-secp256k1}
+  - {p: '(?:.*\.)?Hash\.(keccak256|sha3)|org\.apache\.tuweni\.crypto\.Hash\.keccak|org\.bouncycastle\.(crypto\.digests\.KeccakDigest|jcajce\.provider\.digest\.Keccak)', a: keccak256}
+  - {p: '(?:.*\.)?Hash\.sha256|(?:.*\.)?Sha256|org\.bouncycastle\.crypto\.digests\.SHA256Digest', a: sha256}
+  - {p: '(?:.*\.)?Hash\.ripemd160|org\.bouncycastle\.crypto\.digests\.RIPEMD160Digest', a: ripemd160}
+  - {p: '(?:.*\.)?Hash\.blake2|(?:.*\.)?Blake2bfMessageDigest', a: blake2}
+  - {p: 'org\.bouncycastle\.crypto\.generators\.SCrypt|(?:.*\.)?SCrypt\.', a: scrypt}
+  - {p: 'org\.bouncycastle\.crypto\.generators\.PKCS5S2ParametersGenerator|(?:.*\.)?Pbkdf2', a: pbkdf2}
+  - {p: 'org\.bouncycastle\.crypto\.(engines\.AESEngine|modes\.SICBlockCipher)|javax\.crypto\.Cipher', a: aes}
+  - {p: 'java\.security\.SecureRandom|(?:.*\.)?SecureRandomProvider', a: csprng}
+  - {p: 'java\.security\.MessageDigest', a: sha256}
+
+csharp:
+  - {p: '(?:.*\.)?(EthereumEcdsa|Ecdsa|SecP256k1|SpanSecP256k1|PrivateKeyGenerator)\.', a: ecdsa-secp256k1}
+  - {p: '(?:.*\.)?(Secp256r1|Secp256r1Precompile)\.', a: ecdsa-p256}
+  - {p: '(?:.*\.)?(Bls|BlsSigner|G1|G2|Pairings)\.|Nethermind\.Crypto\.Bls', a: bls12-381}
+  - {p: '(?:.*\.)?(BN254|Bn254|BN254AddPrecompile|BN254MulPrecompile|BN254PairingPrecompile)\.', a: bn254}
+  - {p: '(?:.*\.)?(Ckzg|KzgPolynomialCommitments|IBlobProofsManager)\.', a: kzg}
+  - {p: '(?:.*\.)?(EciesCipher|IEciesCipher|EncryptionHandshake|HandshakeService)\.', a: ecies-secp256k1}
+  - {p: '(?:.*\.)?(Keccak|ValueKeccak|KeccakHash|KeccakCache)\.', a: keccak256}
+  - {p: '(?:.*\.)?(Sha256|SHA256|Sha256Precompile|IncrementalHash)\.', a: sha256}
+  - {p: '(?:.*\.)?(Ripemd|Ripemd160Precompile)\.', a: ripemd160}
+  - {p: '(?:.*\.)?(Blake2Compression|Blake2FPrecompile)\.', a: blake2}
+  - {p: '(?:.*\.)?(SCrypt|Scrypt)\.', a: scrypt}
+  - {p: '(?:.*\.)?(Rfc2898DeriveBytes|Pbkdf2)\.', a: pbkdf2}
+  - {p: '(?:.*\.)?(AesEngine|Aes|AesGcm|SymmetricEncrypter)\.|Org\.BouncyCastle\.Crypto\.Engines\.AesEngine', a: aes}
+  - {p: '(?:.*\.)?(RandomNumberGenerator|CryptoRandom|ICryptoRandom)\.', a: csprng}
+
+cpp:
+  - {p: '(?:.*[.:/])?(secp256k1_schnorrsig_|secp256k1_xonly_|secp256k1_keypair_)', a: schnorr-bip340}
+  - {p: '(?:.*[.:/])?(XOnlyPubKey::|CKey::SignSchnorr|KeyPair::)', a: schnorr-bip340}
+  - {p: '(?:key|pubkey)\.h\.(SignSchnorr|VerifySchnorr|CreateTapTweak|CheckTapTweak|ComputeTapTweakHash)', a: schnorr-bip340}
+  - {p: '(?:.*[.:/])?(secp256k1_ellswift_|EllSwiftPubKey|BIP324Cipher|ComputeBIP324ECDHSecret)', a: ecdh-secp256k1}
+  - {p: 'bip324\.h\.(Initialize|Encrypt|Decrypt)', a: ecdh-secp256k1}
+  - {p: '(?:.*[.:/])?(secp256k1_ecdsa_|secp256k1_ec_|CKey::|CPubKey::|CExtKey::|CExtPubKey::|ECC_Context|ECC_Start)', a: ecdsa-secp256k1}
+  - {p: '(?:key|pubkey|key_io)\.h\.(Sign|SignCompact|Verify|RecoverCompact|Derive|MakeNewKey|Set|IsFullyValid|Decompress|GetPubKey|VerifyPubKey)', a: ecdsa-secp256k1}
+  - {p: '(?:.*[.:/])?(MuSig|musig)', a: schnorr-bip340}
+  - {p: '(?:.*[.:/])?(CSHA256|CHash256|HashWriter|SHA256D64|SHA256Uint256|TaggedHash|SHA256AutoDetect)', a: sha256}
+  - {p: '(?:crypto/sha256|hash)\.h\.(Write|Finalize|GetHash|GetSHA256)', a: sha256}
+  - {p: '(?:.*[.:/])?(CRIPEMD160|CHash160|Hash160)', a: ripemd160}
+  - {p: '(?:.*[.:/])?(CSHA512|CHMAC_SHA512|CHMAC_SHA256|BIP32Hash)', a: sha512}
+  - {p: '(?:.*[.:/])?(SHA3_256|CSHA3_256)', a: keccak256}
+  - {p: '(?:.*[.:/])?(ChaCha20|FSChaCha20|AEADChaCha20Poly1305|FSChaCha20Poly1305|Poly1305)', a: chacha20poly1305}
+  - {p: '(?:.*[.:/])?(AES256Encrypt|AES256Decrypt|AES256CBCEncrypt|AES256CBCDecrypt)', a: aes}
+  - {p: '(?:.*[.:/])?(GetStrongRandBytes|GetRandBytes|FastRandomContext|RandAddEvent|GetRandHash)', a: csprng}
+  - {p: '(?:.*[.:/])?(MuHash3072)', a: sha256}
+  - {p: '(?:.*[.:/])?(CSipHasher|SipHashUint256)', a: blake2}
+
+# Modules whose functions are treated as client-side crypto wrappers (all languages): a function in such a path that
+# calls a catalog API becomes a wrapper, and calls into it from outside the path become crypto sites (omega = 1).
+wrapper_path: '(^|[/_.:-])(crypto|cryptography|signature|signatures|signing|signer|secp256k1|secp256r1|ecdsa|ed25519|sr25519|bls|bls12381|bls12_381|kzg|keccak|hash|hashing|hasher|ecies|noise|keystore|keys?|keypair|precompiles?|sigverify|key_derivation)([/_.:-]|$)'
+
 # Role anchors Omega_r: entry points whose reachable crypto sites belong to role r.
 # Patterns match fully qualified function names inside the client itself.
 anchors:
@@ -132,3 +228,72 @@ anchors:
     p2p:  ['github\.com/hyperledger/fabric/gossip\.', 'github\.com/hyperledger/fabric/internal/pkg/comm\.']
     hash: ['github\.com/hyperledger/fabric/common/ledger\.', 'github\.com/hyperledger/fabric/core/ledger\.']
     key:  ['github\.com/hyperledger/fabric/bccsp\.', 'github\.com/hyperledger/fabric/msp\.']
+
+  # non-Go clients: anchors are regexes over 'src:<file path>::<container>::<function>'
+  reth:
+    tx:   ['src:crates/transaction-pool/', 'src:crates/ethereum/primitives/', 'src:crates/primitives-traits/src/transaction/']
+    p2p:  ['src:crates/net/(ecies|discv4|discv5|dns|eth-wire|network|peers)/']
+    hash: ['src:crates/trie/', 'src:crates/storage/', 'src:crates/stages/']
+    vm:   ['src:crates/evm/', 'src:crates/ethereum/evm/']
+    cons: ['src:crates/consensus/', 'src:crates/ethereum/consensus/', 'src:crates/engine/']
+    key:  ['src:crates/node/core/src/args/network', 'src:crates/cli/.*secret']
+  nethermind:
+    tx:   ['src:src/Nethermind/Nethermind\.(TxPool|Consensus/Validators|Core/Transaction)', 'src:src/Nethermind/Nethermind\.Crypto/EthereumEcdsa']
+    p2p:  ['src:src/Nethermind/Nethermind\.Network(\.Discovery|\.Enr|\.Dns|\.Libp2p)?/']
+    hash: ['src:src/Nethermind/Nethermind\.(Trie|State|Serialization\.Ssz)']
+    vm:   ['src:src/Nethermind/Nethermind\.Evm(\.Precompiles)?/']
+    cons: ['src:src/Nethermind/Nethermind\.(Consensus|Merge\.Plugin|BeaconChain|Consensus\.AuRa|Consensus\.Clique)/']
+    key:  ['src:src/Nethermind/Nethermind\.(KeyStore|Wallet)/']
+  besu:
+    tx:   ['src:ethereum/core/src/main/java/org/hyperledger/besu/ethereum/(core/Transaction|eth/transactions|mainnet/MainnetTransactionValidator)']
+    p2p:  ['src:ethereum/p2p/']
+    hash: ['src:ethereum/trie/', 'src:ethereum/core/src/main/java/org/hyperledger/besu/ethereum/(trie|worldstate)']
+    vm:   ['src:evm/src/main/java/org/hyperledger/besu/evm/precompile/']
+    cons: ['src:consensus/', 'src:ethereum/blockcreation/']
+    key:  ['src:crypto/services/', 'src:app/src/main/java/org/hyperledger/besu/cli/.*(Key|Secret)']
+  lighthouse:
+    cons: ['src:consensus/state_processing/', 'src:beacon_node/beacon_chain/', 'src:validator_client/', 'src:consensus/fork_choice/']
+    p2p:  ['src:beacon_node/lighthouse_network/', 'src:boot_node/']
+    hash: ['src:consensus/(types|merkle_proof)/', 'src:beacon_node/store/']
+    key:  ['src:crypto/(eth2_keystore|eth2_wallet|eth2_key_derivation)/', 'src:account_manager/', 'src:validator_manager/']
+    tx:   ['src:beacon_node/execution_layer/']
+  teku:
+    cons: ['src:ethereum/(spec|statetransition)/', 'src:validator/', 'src:beacon/']
+    p2p:  ['src:networking/']
+    hash: ['src:infrastructure/ssz/', 'src:storage/']
+    key:  ['src:infrastructure/bls-keystore/', 'src:data/']
+    tx:   ['src:ethereum/executionlayer/', 'src:ethereum/pow/']
+  bitcoin:
+    tx:   ['src:src/script/(interpreter|sigcache|sign)', 'src:src/(validation|txmempool|policy/)', 'src:src/psbt']
+    p2p:  ['src:src/(net|net_processing|bip324|i2p|torcontrol)\.', 'src:src/net']
+    hash: ['src:src/(primitives/|consensus/merkle|chain|txdb|coins|kernel/|index/)']
+    cons: ['src:src/pow\.', 'src:src/(headerssync|signet)\.']
+    key:  ['src:src/wallet/', 'src:src/(key_io|random|randomenv)\.']
+  agave:
+    tx:   ['src:(runtime-transaction|sdk|perf/src/sigverify|banking-stage|core/src/banking|send-transaction-service)', 'src:runtime/']
+    cons: ['src:(vote|votor|bls-sigverify|bls-cert-verify|poh|ledger|core/src/(consensus|replay))', 'src:programs/vote']
+    p2p:  ['src:(gossip|streamer|turbine|quic-client|tls-utils|net-utils|tpu-client)', 'src:core/src/repair']
+    hash: ['src:(accounts-db|merkle-tree|lattice-hash|entry|snapshots)']
+    vm:   ['src:(precompiles|programs/|syscalls|svm|program-runtime)']
+    key:  ['src:(keygen|remote-wallet|clap-utils|cli/src/.*keypair)']
+  polkadot-sdk:
+    tx:   ['src:substrate/(frame/system|frame/transaction-payment|primitives/runtime|client/transaction-pool)']
+    cons: ['src:substrate/(client/consensus|frame/(babe|aura|grandpa|beefy|im-online|session|staking)|primitives/consensus)', 'src:polkadot/node/core/(approval-voting|dispute-coordinator|backing)']
+    p2p:  ['src:substrate/client/(network|authority-discovery)', 'src:polkadot/node/network/']
+    hash: ['src:substrate/(primitives/(trie|state-machine)|client/(db|state-db))']
+    vm:   ['src:substrate/(primitives/io|client/executor|frame/contracts|frame/revive)']
+    key:  ['src:substrate/(client/keystore|primitives/keystore|client/cli/src/commands)']
+  aptos-core:
+    tx:   ['src:(mempool|vm-validator|types/src/transaction|api/)']
+    cons: ['src:consensus/', 'src:types/src/(validator_verifier|ledger_info|aggregate_signature)']
+    p2p:  ['src:network/']
+    hash: ['src:storage/', 'src:types/src/proof']
+    vm:   ['src:aptos-move/(framework/src/natives/cryptography|aptos-vm)']
+    key:  ['src:(secure/storage|crates/aptos-keygen|crates/aptos/src/(common|op))']
+  sui:
+    tx:   ['src:crates/sui-core/src/(authority|transaction_input_loader|signature_verifier)', 'src:crates/sui-types/src/(transaction|signature)']
+    cons: ['src:consensus/', 'src:crates/sui-core/src/(consensus|checkpoints)', 'src:crates/sui-types/src/(messages_checkpoint|committee)']
+    p2p:  ['src:crates/(sui-network|anemo|sui-tls)', 'src:consensus/core/src/network']
+    hash: ['src:crates/(sui-storage|typed-store|sui-types/src/(digests|accumulator))']
+    vm:   ['src:sui-execution/', 'src:crates/sui-framework/', 'src:external-crates/move/crates/move-vm']
+    key:  ['src:crates/(sui-keys|sui/src/keytool)']
