@@ -37,9 +37,22 @@ type fn struct {
 	Name    string `json:"fn"`
 	File    string `json:"file"`
 	Line    int    `json:"line"`
+	End     int    `json:"end"`
 	Params  string `json:"sig"`
 	Pkg     string `json:"pkg"`
 	Exports bool   `json:"exported"`
+}
+
+// env selects the module mode: the repository's own go.work when it has one (development snapshots resolve
+// sibling modules such as api/ locally), otherwise module mode with dependency resolution allowed.
+func env(dir string, cgo bool) []string {
+	e := append(os.Environ(), "CGO_ENABLED="+map[bool]string{true: "1", false: "0"}[cgo])
+	if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
+		fmt.Fprintln(os.Stderr, "mode: workspace (go.work)")
+		return append(e, "GOWORK="+filepath.Join(dir, "go.work"), "GOFLAGS=-buildvcs=false")
+	}
+	fmt.Fprintln(os.Stderr, "mode: module")
+	return append(e, "GOWORK=off", "GOFLAGS=-mod=mod -buildvcs=false")
 }
 
 func main() {
@@ -58,7 +71,7 @@ func main() {
 		Mode:  packages.LoadAllSyntax,
 		Dir:   *dir,
 		Tests: false,
-		Env:   append(os.Environ(), "CGO_ENABLED="+map[bool]string{true: "1", false: "0"}[*cgo], "GOWORK=off", "GOFLAGS=-mod=mod"),
+		Env:   env(*dir, *cgo),
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
@@ -74,7 +87,13 @@ func main() {
 			nerr++
 		}
 	})
-	fmt.Fprintf(os.Stderr, "loaded %d packages (%d errors) in %s\n", len(pkgs), nerr, time.Since(t0).Round(time.Second))
+	ill := 0
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		if p.IllTyped && strings.HasPrefix(p.PkgPath, strings.TrimSuffix(*prefix, "/")) {
+			ill++
+		}
+	})
+	fmt.Fprintf(os.Stderr, "loaded %d packages (%d errors, %d ill-typed client packages) in %s\n", len(pkgs), nerr, ill, time.Since(t0).Round(time.Second))
 
 	prog, _ := ssautil.AllPackages(pkgs, ssa.InstantiateGenerics)
 	prog.Build()
@@ -134,7 +153,11 @@ func main() {
 					continue
 				}
 				pos := prog.Fset.Position(f.Pos())
-				_ = fe.Encode(fn{f.String(), rel(pos.Filename), pos.Line, f.Signature.String(), f.Pkg.Pkg.Path(), f.Object() != nil && f.Object().Exported()})
+				end := pos.Line
+				if f.Syntax() != nil {
+					end = prog.Fset.Position(f.Syntax().End()).Line
+				}
+				_ = fe.Encode(fn{f.String(), rel(pos.Filename), pos.Line, end, f.Signature.String(), f.Pkg.Pkg.Path(), f.Object() != nil && f.Object().Exported()})
 			}
 			fw.Flush()
 			fo.Close()

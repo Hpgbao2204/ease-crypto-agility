@@ -238,7 +238,9 @@ def parse_file(args):
             name = _fn_name(n, lang)
             fid = "src:" + rel + "::" + "::".join([c for c in conts if c] + [name])
             sig, pub = _sig(n, lang)
-            fns.append({"fn": fid, "file": rel, "line": n.start_point[0] + 1, "sig": sig, "exported": pub,
+            sig_paths = sorted({imp[w] for w in re.findall(r"[A-Za-z_]\w*", sig) if w in imp})
+            fns.append({"fn": fid, "file": rel, "line": n.start_point[0] + 1, "end": n.end_point[0] + 1,
+                        "sig": sig, "sig_paths": sig_paths, "exported": pub,
                         "name": name, "pkg": rel.rsplit("/", 1)[0] if "/" in rel else "."})
         if fid is not None and (t in spec["call"] or t in spec["new"]):
             q, name = callee_text(n, lang)

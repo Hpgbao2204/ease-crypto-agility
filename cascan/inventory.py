@@ -30,8 +30,10 @@ def _fn_file(fn: str, fn_files: dict) -> str:
     return fn_files.get(fn, "")
 
 
-def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str, keep=lambda p: True):
+def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str, keep=lambda p: True,
+          anchor_client: str | None = None):
     cat = K.load()
+    anchor_client = anchor_client or client
     fn_files = {f["fn"]: f["file"] for f in _jsonl(fns_path)} if fns_path.exists() else {}
     succ = defaultdict(set)
     nodes = set()
@@ -91,7 +93,7 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
     # role attribution by nearest anchor
     dist = {}
     for r in K.ROLES:
-        seeds = [n for n in nodes if r in cat.roles_of(client, n)]
+        seeds = [n for n in nodes if r in cat.roles_of(anchor_client, n)]
         d = {n: 0 for n in seeds}
         dq = deque(seeds)
         while dq:
@@ -124,7 +126,7 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
     stats = {"client": client, "lang": lang, "V": len(nodes), "E": n_edges, "E_dyn": n_dyn,
              "direct_edges": len(direct), "wrappers": len(walgs), "sites": len(df),
              "unattributed": int((df["roles"] == "").sum()) if len(df) else 0,
-             "anchors": {r: sum(1 for n in nodes if r in cat.roles_of(client, n)) for r in K.ROLES}}
+             "anchors": {r: sum(1 for n in nodes if r in cat.roles_of(anchor_client, n)) for r in K.ROLES}}
     (OUT / "inventory").mkdir(parents=True, exist_ok=True)
     df.to_csv(OUT / "inventory" / f"{client}.csv", index=False)
     pd.DataFrame([{"fn": w, "algs": ",".join(sorted(a)), "file": _fn_file(w, fn_files)} for w, a in walgs.items()]) \

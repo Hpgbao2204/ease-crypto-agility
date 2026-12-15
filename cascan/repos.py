@@ -25,14 +25,45 @@ def fetch(c: Client) -> Path:
     return mirror
 
 
+RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
+def extract(mirror: Path, rev: str, dest: Path) -> int:
+    """Extract a revision with `git archive`, skipping names Windows cannot store (e.g. aux.rs). Returns skipped count."""
+    import io
+    import tarfile
+    data = subprocess.run(["git", "-c", "core.protectNTFS=false", "archive", "--format=tar", rev], cwd=mirror,
+                          capture_output=True, check=True).stdout
+    skipped = 0
+    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+        members = []
+        for m in tf.getmembers():
+            if any(part.split(".")[0].lower() in RESERVED for part in m.name.split("/")):
+                skipped += 1
+                continue
+            members.append(m)
+        dest.mkdir(parents=True, exist_ok=True)
+        tf.extractall(dest, members=members, filter="data")
+    return skipped
+
+
 def checkout(c: Client, rev: str | None = None, name: str | None = None) -> Path:
-    """Worktree of the pinned tag (or of another revision, used for pre-event snapshots)."""
+    """Source tree of the pinned tag (or of another revision): a worktree, or an archive extraction as fallback."""
     mirror = DATA / "mirrors" / f"{c.id}.git"
     rev = rev or c.tag
     wt = c.path if name is None else DATA / "snapshots" / c.id / name
-    if not wt.exists():
-        wt.parent.mkdir(parents=True, exist_ok=True)
+    if wt.exists() and any(wt.iterdir()):
+        return wt
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    git("worktree", "prune", cwd=mirror, check=False)
+    try:
         git("-c", "core.longpaths=true", "worktree", "add", "--detach", "--force", str(wt), rev, cwd=mirror)
+    except RuntimeError:
+        import shutil
+        shutil.rmtree(wt, ignore_errors=True)
+        git("worktree", "prune", cwd=mirror, check=False)
+        n = extract(mirror, rev, wt)
+        (wt / ".cascan-extracted").write_text(f"{rev}\nskipped {n} reserved paths\n")
     return wt
 
 

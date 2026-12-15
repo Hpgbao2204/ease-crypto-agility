@@ -1,26 +1,78 @@
-"""Command line entry point: `python -m cascan <stage> [client ...]`."""
+"""Command line entry point: `python -m cascan <command> [client ...]`.
+
+Commands (in pipeline order):
+  fetch       clone or update bare mirrors and check out the pinned tags
+  subjects    subject table (kLoC, commits, PRs)
+  analyze     call graph, inventory, agility for each client                      (RQ1, RQ2)
+  mine        migration candidates, events, SZZ defects, reverts                    (RQ3)
+  pre-event   inventory and agility on the snapshot before each event               (RQ3, RQ4)
+  blocks      block samples from public endpoints                                   (RQ4)
+  pq          effort model, Delta_PQ per client and role, resource model            (RQ4)
+  sample      stratified samples for the two raters                                 (RQ1, RQ2)
+  baseline    grep baselines                                                        (RQ1)
+  evaluate    precision/recall and kappa once the samples are labelled              (RQ1, RQ2)
+  report      write out/REPORT.md
+"""
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, repos, subjects
+from . import config, repos
+from .config import OUT
 
 
 def _sel(cfg, ids):
     return [cfg.get(i) for i in ids] if ids else list(cfg.clients)
 
 
+def _status(stage, key, payload):
+    d = OUT / "status"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{stage}--{key}.json").write_text(json.dumps(payload, indent=1, default=str))
+
+
+def _each(stage, clients, fn):
+    for c in clients:
+        t = time.time()
+        print(f"[{stage}] {c.id} ...", flush=True)
+        try:
+            res = fn(c) or {}
+            res = res if isinstance(res, dict) else {"result": str(res)}
+            _status(stage, c.id, {"ok": True, "seconds": round(time.time() - t, 1), **res})
+            print(f"[{stage}] {c.id} ok in {time.time() - t:.0f}s {json.dumps(res, default=str)[:400]}", flush=True)
+        except Exception as e:
+            traceback.print_exc()
+            _status(stage, c.id, {"ok": False, "seconds": round(time.time() - t, 1), "error": f"{type(e).__name__}: {e}"[:500]})
+            print(f"[{stage}] {c.id} FAILED: {e}", flush=True)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="cascan")
+    ap = argparse.ArgumentParser(prog="cascan", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    f = sub.add_parser("fetch", help="clone or update bare mirrors and check out pinned tags")
-    f.add_argument("clients", nargs="*")
-    f.add_argument("-j", "--jobs", type=int, default=3)
-    s = sub.add_parser("subjects", help="write out/subjects.csv")
-    s.add_argument("--no-prs", action="store_true")
+    for name in ("fetch", "subjects", "analyze", "mine"):
+        p = sub.add_parser(name)
+        p.add_argument("clients", nargs="*")
+        if name == "fetch":
+            p.add_argument("-j", "--jobs", type=int, default=3)
+        if name == "subjects":
+            p.add_argument("--no-prs", action="store_true")
+        if name == "analyze":
+            p.add_argument("--cgo", action="store_true", help="Go front-end with cgo (needs gcc)")
+    p = sub.add_parser("pre-event")
+    p.add_argument("--per-client", type=int, default=6)
+    p = sub.add_parser("blocks")
+    p.add_argument("--n", type=int, default=None)
+    p.add_argument("--days", type=int, default=30)
+    for name in ("pq", "baseline", "evaluate", "report"):
+        sub.add_parser(name)
+    p = sub.add_parser("sample")
+    p.add_argument("--sites", type=int, default=400)
+    p.add_argument("--files", type=int, default=200)
     a = ap.parse_args(argv)
     cfg = config.load()
 
@@ -31,13 +83,55 @@ def main(argv=None):
                 repos.fetch(c)
                 repos.checkout(c)
                 return f"{c.id}: ok ({time.time() - t:.0f}s)"
-            except Exception as e:  # keep the other clients going
+            except Exception as e:
                 return f"{c.id}: FAILED {e}"
         with ThreadPoolExecutor(a.jobs) as ex:
             for line in ex.map(one, _sel(cfg, a.clients)):
                 print(line, flush=True)
     elif a.cmd == "subjects":
+        from . import subjects
         print(subjects.table(cfg, with_prs=not a.no_prs).to_string(index=False))
+    elif a.cmd == "analyze":
+        from . import analyze
+        _each("analyze", _sel(cfg, a.clients), lambda c: analyze.analyze(c, cfg, cgo=a.cgo))
+    elif a.cmd == "mine":
+        from . import mining
+        def one(c):
+            cands, ev = mining.run(c)
+            return {"candidates": len(cands), "events": len(ev),
+                    "likely": int(ev["likely"].sum()) if len(ev) else 0}
+        _each("mine", _sel(cfg, a.clients), one)
+    elif a.cmd == "pre-event":
+        from . import pre
+        t = time.time()
+        df = pre.run(cfg, per_client=a.per_client)
+        ok = int((df["status"] == "ok").sum()) if len(df) else 0
+        _status("pre-event", "all", {"ok": True, "seconds": round(time.time() - t, 1), "snapshots": len(df), "succeeded": ok})
+    elif a.cmd == "blocks":
+        from . import blocks
+        t = time.time()
+        df = blocks.run(days=a.days, n=a.n)
+        _status("blocks", "all", {"ok": len(df) > 0, "seconds": round(time.time() - t, 1),
+                                  "per_chain": df.groupby("chain").size().to_dict() if len(df) else {}})
+    elif a.cmd == "pq":
+        from . import pq
+        model, pred, res = pq.run()
+        print(json.dumps({k: v for k, v in model.items() if k != "beta_vector"}, indent=1, default=str))
+        _status("pq", "all", {"ok": True, "n_events": model.get("n_events"), "predictions": len(pred), "resource_rows": len(res)})
+    elif a.cmd == "sample":
+        from . import validate
+        print(validate.sample(cfg, a.sites, a.files))
+    elif a.cmd == "baseline":
+        from . import validate
+        print(validate.baseline(cfg).to_string())
+    elif a.cmd == "evaluate":
+        from . import validate
+        res = validate.evaluate()
+        (OUT / "validation" / "evaluation.json").write_text(json.dumps(res, indent=1))
+        print(json.dumps(res, indent=1))
+    elif a.cmd == "report":
+        from . import report
+        print(report.write())
     return 0
 
 

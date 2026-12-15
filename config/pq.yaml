@@ -1,0 +1,36 @@
+# Parameters of the post-quantum cost model (RQ4). Sizes in bytes; sources given per entry.
+schemes:
+  # name: {pk, sig, source}
+  ecdsa-secp256k1: {pk: 33,   sig: 64,    source: "SEC 2 / BIP-340 (compressed key, r||s)"}
+  ecdsa-secp256k1-recoverable: {pk: 0, sig: 65, source: "Ethereum: key recovered from signature (r||s||v)"}
+  schnorr-bip340:  {pk: 32,   sig: 64,    source: "BIP-340"}
+  ed25519:         {pk: 32,   sig: 64,    source: "RFC 8032"}
+  bls12-381:       {pk: 48,   sig: 96,    source: "IETF draft-irtf-cfrg-bls-signature (min-pk)"}
+  ml-dsa-44:       {pk: 1312, sig: 2420,  source: "FIPS 204 Table 2"}
+  ml-dsa-65:       {pk: 1952, sig: 3309,  source: "FIPS 204 Table 2"}
+  fn-dsa-512:      {pk: 897,  sig: 666,   source: "Falcon specification v1.2 (FIPS 206 draft)"}
+  slh-dsa-128s:    {pk: 32,   sig: 7856,  source: "FIPS 205 Table 2"}
+  slh-dsa-128f:    {pk: 32,   sig: 17088, source: "FIPS 205 Table 2"}
+
+pq_schemes: [ml-dsa-44, ml-dsa-65, fn-dsa-512, slh-dsa-128s, slh-dsa-128f]
+
+# Chains whose block space limits transactions. `baseline` is the scheme in use; `pk_on_chain` says whether a
+# transaction carries the public key (Bitcoin witness, Cosmos/Aptos authenticators) or recovers it (Ethereum).
+chains:
+  bitcoin:  {baseline: ecdsa-secp256k1, pk_on_chain: true,  limit: weight, block_limit: 4000000, witness_discount: 4}
+  ethereum: {baseline: ecdsa-secp256k1-recoverable, pk_on_chain: true, limit: gas, calldata_gas_per_byte: 16}
+  cosmos:   {baseline: ecdsa-secp256k1, pk_on_chain: true,  limit: bytes}
+  solana:   {baseline: ed25519, pk_on_chain: true, limit: bytes, packet_bytes: 1232}
+  aptos:    {baseline: ed25519, pk_on_chain: true,  limit: bytes}
+
+# Consensus layer of Ethereum: per-slot attester count N must come from a cited source or a live query; leave null to skip.
+ethereum_cl: {attesters_per_slot: null, aggregates_per_slot: 64, source: null}
+
+# Public endpoints for block sampling (read-only, no keys). Any that fails is skipped and logged.
+endpoints:
+  bitcoin:  https://mempool.space/api
+  ethereum: https://ethereum-rpc.publicnode.com
+  cosmos:   https://cosmos-rest.publicnode.com
+  solana:   https://api.mainnet-beta.solana.com
+  aptos:    https://fullnode.mainnet.aptoslabs.com/v1
+blocks_per_chain: 300
