@@ -11,3 +11,9 @@ frontends/gocg/gocg
 # local secrets and run logs, never commit
 .env
 out-*.log
+# downloaded compilers, release files, specifications
+tools/
+frontends/ilcalls/bin/
+frontends/ilcalls/obj/
+frontends/gobreak/gobreak.exe
+frontends/gobreak/gobreak

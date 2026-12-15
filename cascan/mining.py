@@ -259,6 +259,28 @@ class Miner:
                     out.append(e)
         return out
 
+    def origins(self, sha: str, files: tuple = (), stop: frozenset = frozenset()) -> set[str]:
+        """SZZ: commits (10 digits) that last changed the source lines which `sha` removes; ends early at a hit in `stop`."""
+        cur, at, ranges, found = None, 0, defaultdict(list), set()
+        for line in _git(self.mirror, "show", "-U0", "--format=", sha, "--", *files).splitlines():
+            if line.startswith("--- "):
+                cur = line[6:] if line.startswith("--- a/") else None
+            elif line.startswith("@@") and cur:
+                m = re.match(r"@@ -(\d+)", line)
+                at = int(m.group(1)) if m else 0
+            elif line.startswith("-") and cur and at:
+                if not COSMETIC.match(line[1:]):       # blank lines, comments, and lone brackets carry no defect
+                    ranges[cur] += ["-L", f"{at},{at}"]
+                at += 1
+        for f, rs in ranges.items():
+            if not files and not (Path(f).suffix in loc.EXT[self.c.lang] and self.keep(f)):
+                continue
+            bl = _git(self.mirror, "blame", "-w", "-l", "-s", *rs[:400], f"{sha}^", "--", f, timeout=600)
+            found |= {line.lstrip("^")[:10] for line in bl.splitlines()}
+            if found & stop:
+                break
+        return found
+
     def aftermath(self, e: dict, window_days: int = WINDOW, max_fixes: int = 400) -> dict:
         shas = set(e["commits"].split())
         files = sorted({f for s in shas for f in self.numstat(s)["churn"]})[:200]
@@ -271,24 +293,7 @@ class Miner:
         reverts = sum(1 for r in later if REVERT.search(r["subject"] + " " + r["body"]) and
                       (any(s in r["body"] for s in short) or any(t and t in r["subject"] for t in subj)))
         fixes = [r for r in later if FIX.search(r["subject"]) and not self.noise.search(r["subject"])]
-        defects = set()
-        for r in fixes[:max_fixes]:
-            cur, at, ranges = None, 0, defaultdict(list)
-            for line in _git(self.mirror, "show", "-U0", "--format=", r["sha"], "--", *files).splitlines():
-                if line.startswith("--- "):
-                    cur = line[6:] if line.startswith("--- a/") else None
-                elif line.startswith("@@") and cur:
-                    m = re.match(r"@@ -(\d+)", line)
-                    at = int(m.group(1)) if m else 0
-                elif line.startswith("-") and cur and at:
-                    if not COSMETIC.match(line[1:]):       # blank lines, comments, and lone brackets carry no defect
-                        ranges[cur] += ["-L", f"{at},{at}"]
-                    at += 1
-            for f, rs in ranges.items():
-                bl = _git(self.mirror, "blame", "-w", "-l", "-s", *rs[:400], f"{r['sha']}^", "--", f, timeout=600)
-                if any(line.lstrip("^")[:10] in short for line in bl.splitlines()):
-                    defects.add(r["sha"])
-                    break
+        defects = {r["sha"] for r in fixes[:max_fixes] if self.origins(r["sha"], tuple(files), stop=frozenset(short)) & short}
         return {"B_W": len(defects), "R": reverts, "later_commits": len(later), "later_fixes": len(fixes),
                 "window_complete": bool(until <= self.head), "fix_commits": " ".join(sorted(defects))}
 

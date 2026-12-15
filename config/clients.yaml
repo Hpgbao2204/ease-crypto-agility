@@ -23,6 +23,14 @@ clients:
   - {id: sui,          ecosystem: Move chains, lang: rust,   repo: MystenLabs/sui,        tag: mainnet-v1.85.3,
      exclude: [sui-execution/historical-versions]}   # frozen copies of earlier VM versions
 
+# Older releases for the check of the front ends against the compilers, one client per front end (two for Java). The front
+# ends and the catalog were corrected on the pinned releases above and on the last stable releases of 2025. The last
+# stable releases of 2024 were run once, after that work was finished; only they count as held out.
+older:
+  2025: {besu: 25.12.0, teku: 25.12.0, nethermind: 1.35.8, reth: v1.9.4, bitcoin: v30.1, go-ethereum: v1.16.7}
+  2024: {besu: 24.12.2, teku: 24.12.1, nethermind: 1.30.2, reth: v1.1.4, bitcoin: v27.2, go-ethereum: v1.14.12}
+heldout: 2024
+
 # Tests, fixtures, benchmarks, examples, and generated or vendored code are excluded in every client.
 # A directory is excluded when one of its name parts (split at . _ -) is in the list, e.g. Nethermind.Core.Test.
 exclude_dir_parts: [test, tests, testing, testdata, testutil, testutils, testfixtures, testsuite, testsuites, testfuzz, fixtures,

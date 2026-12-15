@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -27,8 +27,13 @@ class Client:
         return f"https://github.com/{self.repo}.git"
 
     @property
+    def base(self) -> str:
+        """Client id without the suffix of an older release (`besu@2024` -> `besu`)."""
+        return self.id.split("@", 1)[0]
+
+    @property
     def path(self) -> Path:
-        return DATA / "repos" / self.id
+        return DATA / "older" / self.id if "@" in self.id else DATA / "repos" / self.id
 
 
 @dataclass(frozen=True)
@@ -36,9 +41,11 @@ class Config:
     clients: tuple[Client, ...]
     exclude_dirs: frozenset[str]
     test_file_re: re.Pattern
+    older: tuple[Client, ...] = ()         # older releases for the check against the compilers (id `besu@2024`)
+    heldout: str = ""                      # year of the releases that were not used to correct the front ends
 
     def get(self, cid: str) -> Client:
-        for c in self.clients:
+        for c in (*self.clients, *self.older):
             if c.id == cid:
                 return c
         raise KeyError(cid)
@@ -47,4 +54,6 @@ class Config:
 def load(path: Path | None = None) -> Config:
     raw = yaml.safe_load((path or ROOT / "config" / "clients.yaml").read_text(encoding="utf-8"))
     clients = tuple(Client(exclude=tuple(c.pop("exclude", ())), **c) for c in raw["clients"])
-    return Config(clients, frozenset(raw["exclude_dir_parts"]), re.compile("|".join(raw["test_file_patterns"])))
+    by = {c.id: c for c in clients}
+    older = tuple(replace(by[k], id=f"{k}@{y}", tag=str(t)) for y, m in raw.get("older", {}).items() for k, t in m.items())
+    return Config(clients, frozenset(raw["exclude_dir_parts"]), re.compile("|".join(raw["test_file_patterns"])), older, str(raw.get("heldout", "")))

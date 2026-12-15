@@ -23,13 +23,18 @@ algorithms:
   sha3-256:        {family: hash, qv: false}
   hash-abstract:   {family: hash, qv: false}
   ripemd160:       {family: hash, qv: false}
+  hmac:            {family: hash, qv: false}
   blake2:          {family: hash, qv: false}
   blake3:          {family: hash, qv: false}
   scrypt:          {family: kdf, qv: false}
   pbkdf2:          {family: kdf, qv: false}
   hkdf:            {family: kdf, qv: false}
+  argon2:          {family: kdf, qv: false}
+  bcrypt:          {family: kdf, qv: false}
+  concat-kdf:      {family: kdf, qv: false}
   aes:             {family: sym, qv: false}
   chacha20poly1305: {family: sym, qv: false}
+  xsalsa20poly1305: {family: sym, qv: false}
   csprng:          {family: rng, qv: false}
   ml-dsa:          {family: sig, qv: false}
   slh-dsa:         {family: sig, qv: false}
@@ -109,6 +114,12 @@ go:
   - {p: 'golang\.org/x/crypto/hkdf\.', a: hkdf}
   - {p: 'crypto/hkdf\.', a: hkdf}
   - {p: 'crypto/aes\.', a: aes}
+  - {p: 'crypto/cipher\.New(CTR|CBCEncrypter|CBCDecrypter|GCM\w*)$', a: aes}
+  - {p: 'crypto/hmac\.New$', a: hmac}
+  - {p: 'golang\.org/x/crypto/argon2\.', a: argon2}
+  - {p: 'golang\.org/x/crypto/(bcrypt|blowfish)\.', a: bcrypt}
+  - {p: 'golang\.org/x/crypto/nacl/secretbox\.', a: xsalsa20poly1305}
+  - {p: 'golang\.org/x/crypto/nacl/box\.', a: x25519}
   - {p: 'golang\.org/x/crypto/chacha20poly1305\.', a: chacha20poly1305}
   - {p: 'crypto/rand\.(Read|Int|Prime|Reader)$', a: csprng}
   # post-quantum (presence check)
@@ -127,7 +138,7 @@ rust:
   - {p: 'schnorrkel::', a: sr25519}
   - {p: 'sp_core::sr25519|sp_io::crypto::sr25519', a: sr25519}
   - {p: 'secp256k1::schnorr|secp256k1::(Keypair|XOnlyPublicKey)|k256::schnorr', a: schnorr-bip340}
-  - {p: 'k256::|secp256k1::|libsecp256k1::|sp_core::ecdsa|sp_io::crypto::secp256k1|alloy_primitives::(Signature|PrimitiveSignature)|alloy_signer|alloy_consensus::.*(recover|sign)|reth_primitives_traits::crypto|fastcrypto::secp256k1|aptos_crypto::secp256k1|solana_secp256k1', a: ecdsa-secp256k1}
+  - {p: 'enr::.*(EnrKey|EnrPublicKey|CombinedKey)|k256::|secp256k1::|libsecp256k1::|sp_core::ecdsa|sp_io::crypto::secp256k1|alloy_primitives::(Signature|PrimitiveSignature)|alloy_signer|(?:.*::)?SignerRecoverable(::|\.)|alloy_consensus::(.*(Signer|Signed|Recoverable|Signable)\w*(::|\.)|crypto::|transaction::recover).*(recover|sign)|reth_primitives_traits::crypto|fastcrypto::secp256k1|aptos_crypto::secp256k1|solana_secp256k1', a: ecdsa-secp256k1}
   - {p: 'p256::|fastcrypto::secp256r1|aptos_crypto::secp256r1|solana_secp256r1|ring::signature::ECDSA_P256', a: ecdsa-p256}
   - {p: 'ed25519_dalek::|ed25519_consensus::|ed25519::|sp_core::ed25519|sp_io::crypto::ed25519|fastcrypto::ed25519|aptos_crypto::(multi_)?ed25519|solana_ed25519|solana_signature::|solana_keypair::|solana_signer::|solana_sdk::signature|ring::signature::ED25519', a: ed25519}
   - {p: 'blst::|bls12_381::|ark_bls12_381::|bls::|fastcrypto::bls12381|aptos_crypto::bls12381|sp_core::bls|solana_bls|fastcrypto_tbls|aptos_crypto::blstrs', a: bls12-381}
@@ -136,7 +147,7 @@ rust:
   - {p: 'aptos_crypto::x25519|x25519_dalek::|curve25519_dalek::.*x25519', a: x25519}
   - {p: 'aptos_crypto::noise|libp2p::noise|libp2p_noise::|snow::|litep2p::crypto::noise', a: noise}
   - {p: 'reth_ecies::|ecies::|discv5::.*ecdh', a: ecies-secp256k1}
-  - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256)|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::keccak|const_crypto::sha3::Keccak256', a: keccak256}
+  - {p: 'sha3::(Keccak256|Keccak)|tiny_keccak::|keccak_hash::|alloy_primitives::(keccak256|utils::keccak256|Keccak256|.*hash_slow)|alloy_dyn_abi::.*signing_hash|keccak::|fastcrypto::hash::Keccak256|solana_keccak_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::keccak|const_crypto::sha3::Keccak256', a: keccak256}
   - {p: 'sha2::(Sha256|Digest)|ethereum_hashing::|ring::digest::SHA256|fastcrypto::hash::Sha256|solana_sha256_hasher|(sp_core::hashing|sp_io::hashing|sp_crypto_hashing)::sha2|const_crypto::sha2', a: sha256}
   - {p: 'rustls::crypto::verify_tls1[23]_signature', a: sig-abstract}
   - {p: 'sha2::Sha512', a: sha512}
@@ -148,6 +159,9 @@ rust:
   - {p: 'scrypt::', a: scrypt}
   - {p: 'pbkdf2::', a: pbkdf2}
   - {p: 'hkdf::', a: hkdf}
+  - {p: 'argon2::', a: argon2}
+  - {p: 'concat_kdf::', a: concat-kdf}
+  - {p: 'hmac::', a: hmac}
   - {p: 'aes::|aes_gcm::|ctr::', a: aes}
   - {p: 'chacha20poly1305::', a: chacha20poly1305}
   - {p: 'rand::rngs::OsRng|rand_core::OsRng|getrandom::|rand::thread_rng|rand::rng', a: csprng}
@@ -166,7 +180,7 @@ java:
   - {p: '(?:.*\.)?(AltBN128|LibGnarkEIP196|AltBn128)', a: bn254}
   - {p: '(?:.*\.)?(KZG|CKZG4844|KzgPointEval|LibCKZG)', a: kzg}
   - {p: 'io\.libp2p\.security\.noise|(?:.*\.)?NoiseXXSecureChannel', a: noise}
-  - {p: '(?:.*\.)?(ECIESHandshaker|ECIESEncryptionEngine|EciesHandshake)', a: ecies-secp256k1}
+  - {p: '(?:.*\.)?(ECIESHandshaker|ECIESEncryptionEngine|EciesHandshake)\.(?!random)', a: ecies-secp256k1}
   - {p: '(?:.*\.)?Hash\.(keccak256|sha3)|org\.apache\.tuweni\.crypto\.Hash\.keccak|org\.bouncycastle\.(crypto\.digests\.KeccakDigest|jcajce\.provider\.digest\.Keccak)', a: keccak256}
   - {p: '(?:.*\.)?Hash\.sha256|(?:.*\.)?Sha256|org\.bouncycastle\.crypto\.digests\.SHA256Digest', a: sha256}
   - {p: '(?:.*\.)?Hash\.ripemd160|org\.bouncycastle\.crypto\.digests\.RIPEMD160Digest', a: ripemd160}
@@ -174,6 +188,12 @@ java:
   - {p: 'org\.bouncycastle\.crypto\.generators\.SCrypt|(?:.*\.)?SCrypt\.', a: scrypt}
   - {p: 'org\.bouncycastle\.crypto\.generators\.PKCS5S2ParametersGenerator|(?:.*\.)?Pbkdf2', a: pbkdf2}
   - {p: 'org\.bouncycastle\.crypto\.(engines\.AESEngine|modes\.SICBlockCipher)|javax\.crypto\.Cipher', a: aes}
+  - {p: 'org\.bouncycastle\.crypto\.signers\.ECDSASigner', a: ecdsa-secp256k1}
+  - {p: 'org\.bouncycastle\.(crypto\.util\.DigestFactory\.createSHA256|jcajce\.provider\.digest\.SHA256)', a: sha256}
+  - {p: 'org\.bouncycastle\.jcajce\.provider\.digest\.RIPEMD160', a: ripemd160}
+  - {p: 'org\.bouncycastle\.crypto\.macs\.HMac|javax\.crypto\.Mac\.getInstance', a: hmac}
+  - {p: 'java\.security\.MessageDigest\.getInstance', a: hash-abstract}
+  - {p: 'java\.security\.(KeyPairGenerator|Signature)\.(generateKeyPair|sign|verify)', a: sig-abstract}
   - {p: 'java\.security\.SecureRandom|(?:.*\.)?SecureRandomProvider', a: csprng}
 
 csharp:
@@ -260,7 +280,7 @@ anchors:
     cons: ['src:crates/consensus/', 'src:crates/ethereum/consensus/', 'src:crates/engine/']
     key:  ['src:crates/node/core/src/args/network', 'src:crates/cli/.*secret']
   nethermind:
-    tx:   ['src:src/Nethermind/Nethermind\.(TxPool|Consensus/Validators|Core/Transaction)', 'src:src/Nethermind/Nethermind\.Crypto/EthereumEcdsa']
+    tx:   ['src:src/Nethermind/Nethermind\.(TxPool|Consensus/Validators|Core/Transaction)']
     p2p:  ['src:src/Nethermind/Nethermind\.Network(\.Discovery|\.Enr|\.Dns|\.Libp2p)?/']
     hash: ['src:src/Nethermind/Nethermind\.(Trie|State|Serialization\.Ssz|Synchronization)']
     vm:   ['src:src/Nethermind/Nethermind\.Evm(\.Precompiles)?/']

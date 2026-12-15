@@ -35,7 +35,8 @@ def _jsonl(path: Path):
 # evidence required from the source text before a call on an untyped receiver counts as a signature operation
 DISTINCT = re.compile(r"^(sign_(message|ecdsa\w*|schnorr\w*|prehash\w*|secure|digest\w*|hash)|try_sign_message|"
                       r"verify_(signature|ecdsa|schnorr|prehash\w*|secure|digest|strict|message|dalek|signature_sets)|"
-                      r"fast_aggregate_verify\w*|aggregate_verify|recover_signer\w*|try_recover\w*|recover_from_prehash)$")
+                      r"fast_aggregate_verify\w*|aggregate_verify|recover_signer\w*|try_recover\w*|recover_from_prehash|recover_ecdsa|recover_unchecked\w*|"
+                      r"hash_slow)$")
 KEYISH = re.compile(r"(key|keys|keypair|pair|signer|sig|signature|signatures|signature_set|pk|sk|vk|pubkey|privkey|secret)"
                     r"(_?\d+)?(\.\d+)?(\(\))?\??$", re.I)
 
@@ -79,8 +80,11 @@ def build(client: str, lang: str, edges_path: Path, fns_path: Path, prefix: str,
                 internal_calls.append((u, v, e["file"], e["line"], bool(e["dyn"]), e.get("iface", "")))
     # an untyped receiver counts only for signature operations on which every imported candidate agrees
     n_ambiguous = 0
+    typed = {(u, f, line) for u, _, a, _, f, line, *_ in direct if fam[a] in ("sig", "kem", "hash")}
     for (u, f, line), c in guesses.items():
-        c = {x for x in c if fam[x[1]] in ("sig", "kem") and x[2] in ("sign", "verify", "aggregate")}
+        if (u, f, line) in typed:
+            continue
+        c = {x for x in c if x[2] in ("sign", "verify", "aggregate", "hash")}
         concrete_only = {x for x in c if not x[1].endswith("-abstract")}
         c = concrete_only or c       # an imported trait next to one concrete type does not make the call ambiguous
         if len({x[1] for x in c}) == 1:

@@ -53,7 +53,7 @@ def analyze(c: Client, cfg: Config, root: Path | None = None, cid: str | None = 
     info = callgraph(c, cfg, root, cid, cgo)
     t = time.time()
     _, st = inventory.build(cid, c.lang, OUT / "cg" / f"{cid}.edges.jsonl", OUT / "cg" / f"{cid}.fn.jsonl",
-                            info["prefix"], loc.keep_fn(cfg, c), anchor_client=c.id)
+                            info["prefix"], loc.keep_fn(cfg, c), anchor_client=c.base)
     sites, sc, sp = agility.run(cid, root, c.lang)
     st.update(info, analysis_seconds=round(time.time() - t, 1))
     if len(sites):

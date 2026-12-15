@@ -38,7 +38,7 @@ SPEC = {
                  call={"method_invocation"}, new={"object_creation_expression"}),
     "csharp": dict(fn={"method_declaration", "constructor_declaration", "local_function_statement"},
                    cont={"class_declaration", "struct_declaration", "interface_declaration", "record_declaration"},
-                   call={"invocation_expression"}, new={"object_creation_expression"}),
+                   call={"invocation_expression"}, new={"object_creation_expression", "implicit_object_creation_expression"}),
     "cpp": dict(fn={"function_definition"}, cont={"class_specifier", "struct_specifier", "namespace_definition"},
                 call={"call_expression"}, new=set()),
 }
@@ -137,6 +137,12 @@ def callee_text(node, lang) -> tuple[str, str | None]:
         o = _t(obj)
         return (o, name) if obj.type in ("identifier", "field_access", "scoped_identifier") and o[:1].isupper() else (None, name)
     if lang == "csharp":
+        if node.type == "implicit_object_creation_expression":       # T x = new(...): the declaration names the type
+            p = node.parent
+            while p is not None and p.type in ("equals_value_clause", "variable_declarator", "arrow_expression_clause"):
+                p = p.parent
+            ty = _t(p.child_by_field_name("type")) if p is not None and p.type in ("variable_declaration", "property_declaration") else ""
+            return norm_type(ty), "<init>" if ty else ""
         if node.type == "object_creation_expression":
             return _t(node.child_by_field_name("type")).split("<")[0], "<init>"
         f = node.child_by_field_name("function")
@@ -178,7 +184,7 @@ def resolve_qualifier(q: str, lang: str, imp: dict) -> str | None:
 
 # ---------------------------------------------------------------- receiver types
 SMART = {"Arc", "Box", "Rc", "Cow", "Ref", "RefMut", "Pin", "Lazy", "unique_ptr", "shared_ptr", "optional", "Optional",
-         "Option", "Span", "const", "mut", "final", "readonly", "struct", "class", "std"}
+         "Option", "Supplier", "Span", "const", "mut", "final", "readonly", "struct", "class", "std"}
 ABSTRACT_MARK = "~"  # prefix of a type known only through an interface, trait object, or generic bound
 
 
@@ -225,7 +231,7 @@ def _value_type(v, lang) -> str:
         v = kids[0] if kids else None
     if v is None:
         return ""
-    if v.type in ("object_creation_expression", "struct_expression"):
+    if v.type in ("object_creation_expression", "struct_expression", "compound_literal_expression"):
         return _t(v.child_by_field_name("type") or v.child_by_field_name("name"))
     if v.type == "call_expression":
         f = v.child_by_field_name("function")
@@ -311,6 +317,8 @@ def receiver_type(r, lang, scope: dict, owner: str) -> tuple[str, str]:
     while r is not None and r.type in ("parenthesized_expression", "reference_expression", "await_expression",
                                        "try_expression", "pointer_expression", "unary_expression"):
         r = r.named_children[0] if r.named_children else None
+    while lang == "cpp" and r is not None and r.type in ("binary_expression", "parenthesized_expression"):
+        r = r.child_by_field_name("left") or r.named_children[0]      # (HashWriter{} << a << b).GetHash()
     if r is None:
         return "", ""
     s = _t(r)
@@ -333,8 +341,13 @@ def receiver_type(r, lang, scope: dict, owner: str) -> tuple[str, str]:
     if r.type in ("call_expression", "method_invocation", "invocation_expression"):
         inner = receiver(r, lang)
         name = callee_text(r, lang)[1]
-        if inner is not None and name in ("update", "Write", "write", "chain", "chain_update", "clone", "Update", "as_ref"):
-            return receiver_type(inner, lang, scope, owner)
+        if inner is not None and name in ("update", "Write", "write", "chain", "chain_update", "clone", "Update", "as_ref") or (
+                lang == "java" and name in ("get", "orElseThrow")):
+            got = receiver_type(inner, lang, scope, owner)
+            if got[1]:
+                return got
+        if name:                                  # a.b().c(): the return type of the client method b
+            return "ret", name
     return "", ""
 
 
@@ -388,6 +401,20 @@ def _sig(n, lang) -> tuple[str, bool]:
     else:
         pub = not re.search(r"\bstatic\b", sig)
     return sig[:400], pub
+
+
+def _returns(sig: str, name: str, lang: str, gens: dict) -> str:
+    """Head type that a function returns, '' when it is void or generic."""
+    if lang == "rust":
+        m = re.search(r"->\s*(.+?)(?:\s+where\b.*)?$", sig)
+        t = re.sub(r"^Result\s*<\s*", "", m.group(1)) if m else ""
+    else:
+        m = re.match(rf"(?:@\w+(?:\([^)]*\))?\s*)*((?:[\w.:<>,\[\]?&*]|\s)+?)\s*\b{re.escape(name)}\s*[(<]", sig)
+        t = re.sub(r"\b(public|private|protected|internal|static|final|override|virtual|abstract|sealed|async|default|synchronized|inline|"
+                   r"explicit|constexpr|const|readonly|partial|new|unsafe|extern)\b", " ", re.sub(r"^\s*<[^>]*>", "", m.group(1))) if m else ""
+        t = re.sub(r"^\s*<[^>]*>", "", t)
+    t = norm_type(t, gens)
+    return "" if t in ("void", "Self", "T") else t
 
 
 INTERFACE = {"rust": {"trait_item"}, "java": {"interface_declaration"}, "csharp": {"interface_declaration"}, "cpp": set()}
@@ -499,7 +526,7 @@ def parse_file(args):
             scope = {}
             sig_paths = sorted({imp[w] for w in re.findall(r"[A-Za-z_]\w*", sig) if w in imp})
             fns.append({"fn": fid, "file": rel, "line": n.start_point[0] + 1, "end": n.end_point[0] + 1,
-                        "sig": sig, "sig_paths": sig_paths, "exported": pub, "name": name,
+                        "sig": sig, "sig_paths": sig_paths, "exported": pub, "name": name, "ret": _returns(sig, name, lang, gens),
                         "gen": sorted({b for b in gens.values() if b}),
                         "pkg": rel.rsplit("/", 1)[0] if "/" in rel else "."})
         if t == "enum_item":
@@ -580,16 +607,16 @@ def _visible(cand: str, rel: str, imp: dict) -> bool:
     return (ty and ty in imp) or _crate(cfile) == _crate(rel)
 
 
-def _crates(root: Path) -> set[str]:
-    """Names of the Rust crates that the client itself defines."""
-    out = set()
+def _crates(root: Path) -> dict[str, str]:
+    """Rust crates that the client itself defines: name -> directory."""
+    out = {}
     for dp, dns, files in os.walk(root):
         dns[:] = [d for d in dns if not d.startswith(".") and d != "target"]
         if "Cargo.toml" in files:
             m = re.search(r"\[package\][^\[]*?^\s*name\s*=\s*\"([^\"]+)\"",
                           (Path(dp) / "Cargo.toml").read_text(encoding="utf-8", errors="replace"), re.S | re.M)
             if m:
-                out.add(m.group(1).replace("-", "_"))
+                out[m.group(1).replace("-", "_")] = Path(dp).relative_to(root).as_posix()
     return out
 
 
@@ -608,7 +635,7 @@ HEADER = re.compile(r"\b(?:class|interface|struct|record|enum)\s+([A-Z]\w*)((?:[
 def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Path, jobs: int | None = None):
     jobs = jobs or max(1, (os.cpu_count() or 2) - 1)
     rels = [(str(f), f.relative_to(root).as_posix()) for f in files]
-    fns, calls, imps, fields, ifaces, pkgs = [], [], {}, defaultdict(dict), set(), set()
+    fns, calls, imps, fields, ifaces, pkgs, pkg_of = [], [], {}, defaultdict(dict), set(), set(), {}
     with ProcessPoolExecutor(jobs, initializer=_init, initargs=(lang,)) as ex:
         for (_, rel), (f, c, i, fl, itf, pkg) in zip(rels, ex.map(parse_file, rels, chunksize=32)):
             fns += f
@@ -617,6 +644,7 @@ def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Pa
             ifaces |= itf
             if pkg:
                 pkgs.add(pkg)
+                pkg_of[rel] = pkg + "."
             for ty, m in fl.items():
                 fields[ty].update(m)
     by_name, by_type = defaultdict(list), defaultdict(list)
@@ -628,14 +656,31 @@ def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Pa
         types.add(ty)
         if tr:
             by_type[(tr, f["name"])].append(f["fn"])
+        ext = re.search(r"\(\s*this\s+(?:in\s+|ref\s+)?([\w.]+)", f["sig"]) if lang == "csharp" else None
+        if ext:                         # extension method: callable on the type of its first parameter
+            by_type[(ext.group(1).split(".")[-1], f["name"])].append(f["fn"])
     types.discard("")
-    crates = _crates(root) if lang == "rust" else set()
+    returned = defaultdict(set)        # method name -> types that the client's methods of this name return
+    for f in fns:
+        returned[f["name"].split("::")[-1]].add(f.get("ret", ""))
+    crates = _crates(root) if lang == "rust" else {}
+    crate_at = {d: n for n, d in crates.items()}
+
+    def crate_path(fid: str) -> str:
+        """Path of a client function of a Rust crate, as another crate writes it: crate::module::Type::name."""
+        f, _, tail = fid[4:].partition("::")
+        name = crate_at.get(_crate(f))
+        if name is None:
+            return ""
+        mods = [x for x in f[len(crates[name]):].removesuffix(".rs").split("/") if x not in ("", "src", "lib", "main", "mod")]
+        ty = _types_of(fid)[0]
+        return "::".join([name, *mods, *([ty] if ty else []), tail.rsplit("::", 1)[-1]])
     sep = "::" if lang in ("rust", "cpp") else "."
 
     def owned(path: str) -> bool:
         """The referenced module or type is defined by the client."""
         if lang == "rust":
-            return path.split("::", 1)[0] in crates | {"crate", "self", "super"}
+            return path.split("::", 1)[0] in (*crates, "crate", "self", "super")
         return path in pkgs or path.rsplit(".", 1)[0] in pkgs or re.split(r"::|\.", path)[-1] in types
 
     generic = {"crate", "self", "super", "src", "types", "traits", "crypto", "core", "lib", "mod", "prelude", "com", "org",
@@ -681,6 +726,9 @@ def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Pa
                 elif kind == "fieldof":
                     t0, fld = ty.split("|", 1)
                     ty = fields.get(re.split(r"::|\.", t0.lstrip(ABSTRACT_MARK))[-1], {}).get(fld, "")
+                elif kind == "ret":
+                    one = {re.split(r"::|\.", x.lstrip(ABSTRACT_MARK))[-1]: x for x in returned.get(ty, {""})}
+                    ty = next(iter(one.values())) if len(one) == 1 else ""      # unambiguous over the whole client
                 if ty:
                     n_typed += 1
                     abstract = ty.startswith(ABSTRACT_MARK)
@@ -690,10 +738,13 @@ def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Pa
                     path = resolve_qualifier(ty, lang, imp) or ty
                     out.append((f"(ext:{path}).{name}", abstract, last if abstract else "", False, owned(path)))
                     out += [(c, abstract, last if abstract else "", False, True) for c in narrow(by_type.get((last, name), []), path)[:40]]
+                    if lang == "rust":          # a type of a client crate that K names
+                        out += [(f"(ext:{p.rpartition('::')[0]}).{name}", abstract, "", False, True)
+                                for p in {crate_path(c) for c in by_type.get((last, name), [])[:40]} if p]
                     if abstract and lang in ("java", "csharp"):      # class-hierarchy dispatch to the implementors
                         for sub in sorted(subtypes(last)):
                             out += [(c, True, last, False, True) for c in by_type.get((sub, name), [])[:40]]
-                else:
+                if not ty or (lang == "rust" and not by_type.get((last, name))):
                     for path in set(imp.values()):
                         last = re.split(r"::|\.", path)[-1]
                         if lang in ("rust", "java") and last[:1].isupper():
@@ -718,8 +769,12 @@ def build(root: Path, lang: str, files: list[Path], out_edges: Path, out_fns: Pa
                     cands = ([c for c in allc if c[4:].split("::", 1)[0] == rel]
                              or [c for c in allc if _crate(c[4:].split("::", 1)[0]) == _crate(rel)]
                              or (allc if len(allc) == 1 else []))
+                    if lang in ("java", "csharp") and cands and owner:          # own method of a class that K names
+                        out.append((f"(ext:{pkg_of.get(rel, '')}{owner}).{name}", False, "", False, True))
                 if 0 < len(cands) <= CAP:
                     out += [(c, False, "", False, True) for c in cands]
+                    if lang == "rust":          # a client crate that K names, called from inside the crate
+                        out += [("ext:" + p, False, "", False, True) for p in {crate_path(c) for c in cands} if p]
             for callee, dyn, iface, guess, own in out:
                 rec = {"caller": fid, "callee": callee, "file": rel, "line": line, "dyn": bool(dyn), "argc": argc}
                 if iface:
